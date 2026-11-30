@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261130-110500 -->
+<!-- BUILD:20261130-113200 -->
 </head>
 <body>
 
@@ -2622,10 +2622,14 @@ function renderWeeklySchedule() {
   const defs = getShiftDefs();
   const selectedBranch = document.getElementById('sched-view-branch')?.value || '';
 
-  // Shifts offered for a given branch: the chain-wide ones plus that branch's
-  // own. Picking a branch used to leave the dropdown listing every store's
-  // hours, so a Capas crew member could be put on Paniqui's closing shift.
-  const shiftsFor = (branch)=> defs.filter(s=>!s.branch || !branch || s.branch===branch);
+  // Strictly that branch's own shifts — no more "chain-wide" (no-branch)
+  // shifts bleeding into every branch's dropdown. A shift def with no Branch
+  // set now only shows up when there's no branch to filter by at all (no
+  // branch picked above, or the employee has none) — NOT as a catch-all
+  // added to every branch's own list. Any shift def still without a Branch
+  // needs one set on it (Shift Definitions tab) or it will stop appearing
+  // as a pickable option for the branch(es) actually using it.
+  const shiftsFor = (branch)=> defs.filter(s=>!branch || s.branch===branch);
   const optsFor = (branch)=>
     '<option value="">— Off —</option><option value="REST">🛌 Rest Day</option>'
     + shiftsFor(branch).map(s=>`<option value="${s.id}">${s.label||''} ${s.name}`
