@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261130-160200 -->
+<!-- BUILD:20261130-160600 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -5771,17 +5771,20 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                         value:markupPct["_item_"+key]??"",
                         onChange:e=>setMarkupPct(p=>({...p,["_item_"+key]:e.target.value})),
                         placeholder:"%",
-                        title:label+" markup % — ikaw ang magdedesisyon",
+                        title:label+" margin % — ikaw ang magdedesisyon",
                         style:{width:60,padding:"7px",border:"1px solid "+C.border,
                           borderRadius:6,fontSize:13,outline:"none"}}),
                       h("button",{
                         onClick:()=>{
                           const pct=parseFloat(markupPct["_item_"+key]);
-                          if(!(pct>=0)){alert("Ilagay muna ang markup % sa box bago i-Fill.");return;}
+                          if(!(pct>=0&&pct<100)){alert("Ilagay muna ang margin % (0-99) sa box bago i-Fill.");return;}
+                          // MARGIN (on the selling price), not markup on cost:
+                          // Price = Cost ÷ (1 − margin%) — e.g. cost 103 at
+                          // 40% margin = 103 ÷ 0.60 = ₱171.67, hindi 103×1.40.
                           setField(field,
-                            Math.round((Number( item.manualCost)||0)*(1+pct/100)*100)/100);
+                            Math.round((Number( item.manualCost)||0)/(1-pct/100)*100)/100);
                         },
-                        title:"Fill "+label+" from cost + the % beside it",
+                        title:"Fill "+label+" from cost + the margin % beside it",
                         style:{padding:"7px 10px",background:bg,border:"none",
                           borderRadius:6,color:fg,fontWeight:700,fontSize:12,
                           cursor:"pointer"}},"Fill")
@@ -5967,17 +5970,19 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     value:markupPct[v.id+"_"+key]??"",
                     onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
                     placeholder:"%",
-                    title:ttl+" markup % — ikaw ang magdedesisyon",
+                    title:ttl+" margin % — ikaw ang magdedesisyon",
                     style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
                       borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
                   h("button",{
                     onClick:()=>{
                       const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0)){alert("Ilagay muna ang markup % sa box bago i-Fill.");return;}
+                      if(!(pct>=0&&pct<100)){alert("Ilagay muna ang margin % (0-99) sa box bago i-Fill.");return;}
+                      // MARGIN (on the selling price), not markup on cost:
+                      // Price = Cost ÷ (1 − margin%).
                       setVariant(v.id,field,
-                        Math.round((Number(v.cost)||0)*(1+pct/100)*100)/100);
+                        Math.round((Number(v.cost)||0)/(1-pct/100)*100)/100);
                     },
-                    title:"Fill the "+ttl+" price from cost + the % beside it",
+                    title:"Fill the "+ttl+" price from cost + the margin % beside it",
                     style:{padding:"6px 5px",background:bg,border:"none",
                       borderRadius:5,color:fg,fontWeight:700,fontSize:10,
                       cursor:"pointer"}},"Fill")
@@ -6004,17 +6009,19 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     value:markupPct[v.id+"_"+key]??"",
                     onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
                     placeholder:"%",
-                    title:ttl+" markup % — ikaw ang magdedesisyon",
+                    title:ttl+" margin % — ikaw ang magdedesisyon",
                     style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
                       borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
                   h("button",{
                     onClick:()=>{
                       const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0)){alert("Ilagay muna ang markup % sa box bago i-Fill.");return;}
+                      if(!(pct>=0&&pct<100)){alert("Ilagay muna ang margin % (0-99) sa box bago i-Fill.");return;}
+                      // MARGIN (on the selling price), not markup on cost:
+                      // Price = Cost ÷ (1 − margin%).
                       setVariant(v.id,field,
-                        Math.round((Number(v.cost)||0)*(1+pct/100)*100)/100);
+                        Math.round((Number(v.cost)||0)/(1-pct/100)*100)/100);
                     },
-                    title:"Fill the "+ttl+" price from cost + the % beside it",
+                    title:"Fill the "+ttl+" price from cost + the margin % beside it",
                     style:{padding:"6px 5px",background:bg,border:"none",
                       borderRadius:5,color:fg,fontWeight:700,fontSize:10,
                       cursor:"pointer"}},"Fill")
@@ -6041,17 +6048,19 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     value:markupPct[v.id+"_"+key]??"",
                     onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
                     placeholder:"%",
-                    title:ttl+" markup % — ikaw ang magdedesisyon",
+                    title:ttl+" margin % — ikaw ang magdedesisyon",
                     style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
                       borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
                   h("button",{
                     onClick:()=>{
                       const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0)){alert("Ilagay muna ang markup % sa box bago i-Fill.");return;}
+                      if(!(pct>=0&&pct<100)){alert("Ilagay muna ang margin % (0-99) sa box bago i-Fill.");return;}
+                      // MARGIN (on the selling price), not markup on cost:
+                      // Price = Cost ÷ (1 − margin%).
                       setVariant(v.id,field,
-                        Math.round((Number(v.cost)||0)*(1+pct/100)*100)/100);
+                        Math.round((Number(v.cost)||0)/(1-pct/100)*100)/100);
                     },
-                    title:"Fill the "+ttl+" price from cost + the % beside it",
+                    title:"Fill the "+ttl+" price from cost + the margin % beside it",
                     style:{padding:"6px 5px",background:bg,border:"none",
                       borderRadius:5,color:fg,fontWeight:700,fontSize:10,
                       cursor:"pointer"}},"Fill")
@@ -9397,7 +9406,7 @@ function renderDRDoc(po,cs,brs){
   }catch(e){}
 })();
 
-const BUILD = "20261130-160200";
+const BUILD = "20261130-160600";
 
 // PO docIds currently mid-delete (restore-stock-then-delete flow). A second
 // tap on the same 🗑 Delete button — e.g. an impatient re-tap because there's
