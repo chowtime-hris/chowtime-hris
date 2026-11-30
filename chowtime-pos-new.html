@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261130-121300 -->
+<!-- BUILD:20261130-153000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -1777,7 +1777,19 @@ function ItemCustomizer({ item,onAdd,onClose,optionGroups=[],priceType="retail",
   // If all variants have priceAdd > 0, treat variant priceAdd as TOTAL price
   const hasVariants=( item.variants||[]).length>1;
   const variantIsTotal=hasVariants&&( item.variants||[]).every(v=>v.priceAdd>0||(v.label||"").toLowerCase()==="base"||v.priceAdd===0);
-  const baseForCalc=variantIsTotal?(selV?.priceAdd||getBase()):getBase();
+  // A sized item's own price lives on the VARIANT (priceAdd IS the total,
+  // see above) — so the item-level Franchisee/Wholesale price above never
+  // reached a sized item at all; getBase() was only ever read for an item
+  // with no sizes. Each variant now carries its own franchiseePriceAdd /
+  // wholesalePriceAdd, checked first; a size left blank falls back to the
+  // item-level price exactly like it did before this existed.
+  const variantPriceFor=(v)=>{
+    if(!v)return null;
+    if(priceType==="franchisee"&&v.franchiseePriceAdd) return v.franchiseePriceAdd;
+    if(priceType==="wholesale"&&v.wholesalePriceAdd) return v.wholesalePriceAdd;
+    return v.priceAdd;
+  };
+  const baseForCalc=variantIsTotal?(variantPriceFor(selV)||getBase()):getBase();
   const variantAdd=variantIsTotal?0:(selV?.priceAdd||0);
   const unitPrice=baseForCalc+variantAdd+optsTotal+(selP?.priceAdd||0);
   // BOGO can come from a promo, the  item's category, or a variant labelled "BOGO w/ Drink"
@@ -1828,7 +1840,7 @@ function ItemCustomizer({ item,onAdd,onClose,optionGroups=[],priceType="retail",
     onAdd({
       cartId:Date.now()+Math.random(),id: item.id,
       name: item.name,emoji: item.emoji,unitPrice,qty,
-      variant:selV?.label,
+      variant:selV?.label,variantId:selV?.id,
       options:labels,
       freebies:freebies,optionRefs:optionRefs,
       freePerUnit:linkedGroups.filter(isFreeGrp).reduce((s,g)=>s+getPerUnit(g),0),
@@ -5788,6 +5800,12 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     fontSize:14,fontWeight:700,outline:"none",boxSizing:"border-box",color:"#6A1B9A"}})
               )
             ),
+            item.variants.length>1&&h("div",{style:{fontSize:11,color:C.muted,
+              marginTop:-6,marginBottom:10,lineHeight:1.5}},
+              "This item is priced by size, so set Franchisee/Wholesale ₱ "
+              +"per size too — the F/W boxes beside each size below. What "
+              +"you enter here is only used as a fallback for a size left "
+              +"blank."),
 
             // Category
             h("div",{style:{marginBottom:10}},
@@ -5902,6 +5920,32 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     minWidth:44,color:m2>0?C.success:C.danger}},
                     ((m2/p)*100).toFixed(0)+"%");
                 })()
+              ),
+              h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
+                title:"Franchisee price for this size — leave blank to use "
+                  +"the item's Franchisee Price fallback above"},
+                h("span",{style:{fontSize:11,color:"#BF360C",fontWeight:700}},"F₱"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),
+                  value:v.franchiseePriceAdd||"",
+                  onChange:e=>setVariant(v.id,"franchiseePriceAdd",
+                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
+                  placeholder:"—",
+                  style:{width:55,padding:"7px",border:"1px solid #FFE0B2",
+                    borderRadius:6,fontSize:13,outline:"none",textAlign:"center",
+                    color:"#BF360C"}})
+              ),
+              h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
+                title:"Wholesale price for this size — leave blank to use "
+                  +"the item's Wholesale Price fallback above"},
+                h("span",{style:{fontSize:11,color:"#6A1B9A",fontWeight:700}},"W₱"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),
+                  value:v.wholesalePriceAdd||"",
+                  onChange:e=>setVariant(v.id,"wholesalePriceAdd",
+                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
+                  placeholder:"—",
+                  style:{width:55,padding:"7px",border:"1px solid #E1BEE7",
+                    borderRadius:6,fontSize:13,outline:"none",textAlign:"center",
+                    color:"#6A1B9A"}})
               ),
               h("input",{value:v.tag||"",onChange:e=>setVariant(v.id,"tag",e.target.value),
                 placeholder:"Label (opt)",
@@ -9242,7 +9286,7 @@ function renderDRDoc(po,cs,brs){
   }catch(e){}
 })();
 
-const BUILD = "20261130-121300";
+const BUILD = "20261130-153000";
 
 // PO docIds currently mid-delete (restore-stock-then-delete flow). A second
 // tap on the same 🗑 Delete button — e.g. an impatient re-tap because there's
@@ -16445,11 +16489,32 @@ function App(){
   // is filed under. Previously this keyed off role, so an owner's sale was
   // tagged WSFP but deducted from Main.
   // logColFor lives at module scope — see above
-  // Get price based on type
+  // Get price based on type. A cart line only ever carries unitPrice as it
+  // was resolved the moment it was added — if the cashier adds items first
+  // and only switches Price Type afterward (Cart drawer / Checkout), that
+  // stale unitPrice never used to update. So this re-resolves live, every
+  // render, straight from the current menu + the exact size the line was
+  // added with (variantId, falling back to the label for anything already
+  // in an open cart before this existed) — same price model ItemCustomizer
+  // uses when an item is first added, just re-run here on demand.
   const getPriceByType=( item)=>{
-    if(priceType==="franchisee"&& item.franchiseePrice) return  item.franchiseePrice;
-    if(priceType==="wholesale"&& item.wholesalePrice) return  item.wholesalePrice;
-    return  item.unitPrice|| item.basePrice||0;
+    if(priceType==="retail") return  item.unitPrice|| item.basePrice||0;
+    const src=(menuWithOverrides||[]).find(m=>m.id=== item.id);
+    if(!src) return  item.unitPrice|| item.basePrice||0;
+    const getBase=()=>{
+      if(priceType==="franchisee"&&src.franchiseePrice) return src.franchiseePrice;
+      if(priceType==="wholesale"&&src.wholesalePrice) return src.wholesalePrice;
+      return src.basePrice||0;
+    };
+    const variants=src.variants||[];
+    const variantIsTotal=variants.length>1&&variants.every(v=>v.priceAdd>0||(v.label||"").toLowerCase()==="base"||v.priceAdd===0);
+    if(!variantIsTotal) return getBase();
+    const v=variants.find(vv=>vv.id=== item.variantId)||variants.find(vv=>vv.label=== item.variant);
+    if(!v) return  item.unitPrice|| item.basePrice||0;
+    if(priceType==="franchisee"&&v.franchiseePriceAdd) return v.franchiseePriceAdd;
+    if(priceType==="wholesale"&&v.wholesalePriceAdd) return v.wholesalePriceAdd;
+    const base=getBase();
+    return base||v.priceAdd|| item.unitPrice|| item.basePrice||0;
   };
   const priceMultiplier=1; // kept for compatibility
   // one place for a line's money value (incl. premium-pick upcharges)
