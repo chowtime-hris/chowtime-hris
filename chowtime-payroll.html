@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261122-080500 -->
+<!-- BUILD:20261130-110500 -->
 </head>
 <body>
 
@@ -2819,15 +2819,31 @@ function copyWeekToMonth(){
       monthsInWeek.push({key, year:d.getFullYear(), month:d.getMonth(),
         label:d.toLocaleDateString('en-PH',{month:'long',year:'numeric'})});
   });
-  let target = monthsInWeek[0];
-  if(monthsInWeek.length > 1){
-    const choice = prompt(
-      'This week covers more than one month. Which month should be filled?\n\n'
-      + monthsInWeek.map((m,i)=>(i+1)+') '+m.label).join('\n')
-      + '\n\nType the number:', String(monthsInWeek.length));  // default = the later month
-    const idx = parseInt(choice,10) - 1;
-    if(isNaN(idx) || !monthsInWeek[idx]) return;   // cancelled or invalid
-    target = monthsInWeek[idx];
+  // Always ask — not just when the week straddles two months. A week can
+  // ALSO be used to seed a month it never touches at all (e.g. using one
+  // already-set-up week in November as the pattern for all of December),
+  // which plain "pick one of these months" couldn't do before.
+  const choice = prompt(
+    'Which month should be filled with this week\'s pattern?\n\n'
+    + monthsInWeek.map((m,i)=>(i+1)+') '+m.label).join('\n')
+    + '\n\nType the number above, OR type a month as MM/YYYY '
+    + '(e.g. 12/2026) to fill a DIFFERENT month:',
+    String(monthsInWeek.length));  // default = the later month this week touches
+  if(choice===null) return;   // cancelled
+  let target=null;
+  const mmMatch=choice.trim().match(/^(\d{1,2})\s*\/\s*(\d{4})$/);
+  if(mmMatch){
+    const monNum=parseInt(mmMatch[1],10)-1, yrNum=parseInt(mmMatch[2],10);
+    if(monNum<0||monNum>11){ alert('Invalid month — dapat 1 hanggang 12.'); return; }
+    target={year:yrNum, month:monNum,
+      label:new Date(yrNum,monNum,1).toLocaleDateString('en-PH',{month:'long',year:'numeric'})};
+  }else{
+    const idx=parseInt(choice,10)-1;
+    if(isNaN(idx) || !monthsInWeek[idx]){
+      alert('Hindi maintindihan ang sagot. I-type ang bilang (hal. 1), o MM/YYYY (hal. 12/2026).');
+      return;
+    }
+    target=monthsInWeek[idx];
   }
   const year=target.year, month=target.month;
   const lastDay=new Date(year,month+1,0).getDate();
