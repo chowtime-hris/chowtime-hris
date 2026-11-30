@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261130-153000 -->
+<!-- BUILD:20261130-154800 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -5407,6 +5407,10 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
   const [filterCat,setFilter]  = useState("All");
   const [srch,setSrch]         = useState("");
   const [saving,setSaving]     = useState(false);
+  // Markup % typed per price row (keyed by variant id, "_item" for the
+  // item-level fallback) — just a scratch value for the "Fill ₱" button,
+  // never saved; Norman decides the % each time, no fixed default.
+  const [markupPct,setMarkupPct] = useState({});
   const [optGroups,setOptGrps] = useState([]);
 
   useEffect(()=>{
@@ -5757,6 +5761,27 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                 style:{width:"100%",padding:"9px",
                   border:"1px solid "+C.border,borderRadius:7,fontSize:14,
                   outline:"none",boxSizing:"border-box"}}),
+              Number( item.manualCost)>0&&( item.variants||[]).length<=1
+                &&h("div",{style:{display:"flex",alignItems:"center",gap:6,marginTop:5}},
+                  h("input",{type:"number",onFocus:e=>e.target.select(),
+                    value:markupPct._item??"",
+                    onChange:e=>setMarkupPct(p=>({...p,_item:e.target.value})),
+                    placeholder:"Markup %",
+                    title:"Markup % — ikaw ang magdedesisyon",
+                    style:{width:90,padding:"7px",border:"1px solid "+C.border,
+                      borderRadius:6,fontSize:13,outline:"none"}}),
+                  h("button",{
+                    onClick:()=>{
+                      const pct=parseFloat(markupPct._item);
+                      if(!(pct>=0))return;
+                      setField("basePrice",
+                        Math.round((Number( item.manualCost)||0)*(1+pct/100)*100)/100);
+                    },
+                    title:"Fill Retail Price from cost + the % above",
+                    style:{padding:"7px 12px",background:"#ECEFF1",border:"none",
+                      borderRadius:6,color:C.muted,fontWeight:700,fontSize:12,
+                      cursor:"pointer"}},"Fill Retail Price")
+                ),
               (function(){
                 const c=Number( item.manualCost)||0;
                 const p=Number( item.basePrice)||0;
@@ -5920,6 +5945,26 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     minWidth:44,color:m2>0?C.success:C.danger}},
                     ((m2/p)*100).toFixed(0)+"%");
                 })()
+              ),
+              Number(v.cost)>0&&h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0}},
+                h("input",{type:"number",onFocus:e=>e.target.select(),
+                  value:markupPct[v.id]??"",
+                  onChange:e=>setMarkupPct(p=>({...p,[v.id]:e.target.value})),
+                  placeholder:"%",
+                  title:"Markup % — ikaw ang magdedesisyon",
+                  style:{width:34,padding:"6px 2px",border:"1px solid "+C.border,
+                    borderRadius:5,fontSize:11,textAlign:"center",outline:"none"}}),
+                h("button",{
+                  onClick:()=>{
+                    const pct=parseFloat(markupPct[v.id]);
+                    if(!(pct>=0))return;
+                    setVariant(v.id,"priceAdd",
+                      Math.round((Number(v.cost)||0)*(1+pct/100)*100)/100);
+                  },
+                  title:"Fill the price from cost + the % above",
+                  style:{padding:"6px 7px",background:"#ECEFF1",border:"none",
+                    borderRadius:5,color:C.muted,fontWeight:700,fontSize:11,
+                    cursor:"pointer"}},"Fill ₱")
               ),
               h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
                 title:"Franchisee price for this size — leave blank to use "
@@ -9286,7 +9331,7 @@ function renderDRDoc(po,cs,brs){
   }catch(e){}
 })();
 
-const BUILD = "20261130-153000";
+const BUILD = "20261130-154800";
 
 // PO docIds currently mid-delete (restore-stock-then-delete flow). A second
 // tap on the same 🗑 Delete button — e.g. an impatient re-tap because there's
@@ -16489,6 +16534,33 @@ function App(){
   // is filed under. Previously this keyed off role, so an owner's sale was
   // tagged WSFP but deducted from Main.
   // logColFor lives at module scope — see above
+  const menuWithOverrides=[
+    // Main menu  items with branch overrides
+    ...menuItems.map(i=>{
+      const ov=branchOverrides[i.id];
+      // A variant's own priceAdd is what checkout actually charges for
+      // items with a Size/Quantity picker (Solo/BOGO etc.) — overriding
+      // basePrice alone does nothing for those, so each variant needs its
+      // own override applied here too.
+      const variants=ov&&ov.variantPrices
+        ?(i.variants||[]).map(v=>
+            ov.variantPrices[v.id]!=null?{...v,priceAdd:ov.variantPrices[v.id]}:v)
+        :i.variants;
+      return {
+        ...i,
+        variants,
+        avail:(ov?.avail??i.avail)!==false,
+        basePrice:ov?.price??i.basePrice
+      };
+    }),
+    // Branch-exclusive  items (from menu_overrides where isExclusive:true)
+    ...(branchExclusives||[]).map(ex=>({
+      ...ex,
+      avail:true,
+      variants:[{label:"Regular",price:ex.basePrice}],
+      options:[],promos:[]
+    }))
+  ];
   // Get price based on type. A cart line only ever carries unitPrice as it
   // was resolved the moment it was added — if the cashier adds items first
   // and only switches Price Type afterward (Cart drawer / Checkout), that
@@ -16592,33 +16664,6 @@ function App(){
   const lineSub=(i)=>[i.variant||"",
     (i.freebies||[]).map(f=>f.label+" ×"+f.qty).join(", ")].filter(Boolean).join(" · ");
   const myOrders=user?.role==="owner"?orders:orders.filter(o=>o.branch===branchId);
-  const menuWithOverrides=[
-    // Main menu  items with branch overrides
-    ...menuItems.map(i=>{
-      const ov=branchOverrides[i.id];
-      // A variant's own priceAdd is what checkout actually charges for
-      // items with a Size/Quantity picker (Solo/BOGO etc.) — overriding
-      // basePrice alone does nothing for those, so each variant needs its
-      // own override applied here too.
-      const variants=ov&&ov.variantPrices
-        ?(i.variants||[]).map(v=>
-            ov.variantPrices[v.id]!=null?{...v,priceAdd:ov.variantPrices[v.id]}:v)
-        :i.variants;
-      return {
-        ...i,
-        variants,
-        avail:(ov?.avail??i.avail)!==false,
-        basePrice:ov?.price??i.basePrice
-      };
-    }),
-    // Branch-exclusive  items (from menu_overrides where isExclusive:true)
-    ...(branchExclusives||[]).map(ex=>({
-      ...ex,
-      avail:true,
-      variants:[{label:"Regular",price:ex.basePrice}],
-      options:[],promos:[]
-    }))
-  ];
   // Main-only items are the wholesale/retail stock Main itself sells. They must
   // appear on the MAIN POS only (owner, or a Main manager/cashier) — never on
   // any branch, whether franchised or company-owned. `_isMainPOS` is true when
