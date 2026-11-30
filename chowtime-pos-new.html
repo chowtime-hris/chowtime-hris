@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261127-154800 -->
+<!-- BUILD:20261130-121300 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -9242,7 +9242,7 @@ function renderDRDoc(po,cs,brs){
   }catch(e){}
 })();
 
-const BUILD = "20261127-154800";
+const BUILD = "20261130-121300";
 
 // PO docIds currently mid-delete (restore-stock-then-delete flow). A second
 // tap on the same 🗑 Delete button — e.g. an impatient re-tap because there's
@@ -17395,7 +17395,19 @@ function App(){
             if(!day)return;
             snapRows.push({date:day,value:Number(v.value)||0});
           });
-          const openSnap=snapshotOn(snapRows,dayBefore(R.from));
+          let openSnap=snapshotOn(snapRows,dayBefore(R.from));
+          if(!openSnap&&snapRows.length){
+            // No snapshot as of the day before this period — not a gap,
+            // the branch simply didn't exist yet that far back (a grand
+            // opening mid-period, e.g. Nov 12 inside a Nov 1-30 report).
+            // There was no stock to read on a date before the branch had
+            // any, so fall back to its very FIRST snapshot — the stock it
+            // actually opened with — rather than show a blank dash.
+            const earliest=snapRows.reduce(function(a,b){
+              return (!a||b.date<a.date)?b:a;
+            },null);
+            if(earliest&&earliest.date<=R.to) openSnap=earliest;
+          }
           const closeSnap=snapshotOn(snapRows,R.to);
           out.openValue=openSnap?openSnap.value:null;
           out.openDate=openSnap?openSnap.date:null;
@@ -24820,7 +24832,9 @@ function App(){
               +"straight from that Setup and pro-rated by days, plus VAT/2307 "
               +"markup, shown underneath. Both are counted on the day "
               +"released or billed. OPENING STOCK is the branch's stock value "
-              +"as of the day before the period starts, and ENDING STOCK is "
+              +"as of the day before the period starts (or, for a branch "
+              +"that opened mid-period, its very first snapshot — the stock "
+              +"it actually opened with), and ENDING STOCK is "
               +"its value as of the last day of the period (or right now, "
               +"for a period still in progress) — both captured "
               +"automatically once a day, with the date each was read shown "
