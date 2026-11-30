@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261130-154800 -->
+<!-- BUILD:20261130-160200 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -5762,25 +5762,36 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                   border:"1px solid "+C.border,borderRadius:7,fontSize:14,
                   outline:"none",boxSizing:"border-box"}}),
               Number( item.manualCost)>0&&( item.variants||[]).length<=1
-                &&h("div",{style:{display:"flex",alignItems:"center",gap:6,marginTop:5}},
-                  h("input",{type:"number",onFocus:e=>e.target.select(),
-                    value:markupPct._item??"",
-                    onChange:e=>setMarkupPct(p=>({...p,_item:e.target.value})),
-                    placeholder:"Markup %",
-                    title:"Markup % — ikaw ang magdedesisyon",
-                    style:{width:90,padding:"7px",border:"1px solid "+C.border,
-                      borderRadius:6,fontSize:13,outline:"none"}}),
-                  h("button",{
-                    onClick:()=>{
-                      const pct=parseFloat(markupPct._item);
-                      if(!(pct>=0))return;
-                      setField("basePrice",
-                        Math.round((Number( item.manualCost)||0)*(1+pct/100)*100)/100);
-                    },
-                    title:"Fill Retail Price from cost + the % above",
-                    style:{padding:"7px 12px",background:"#ECEFF1",border:"none",
-                      borderRadius:6,color:C.muted,fontWeight:700,fontSize:12,
-                      cursor:"pointer"}},"Fill Retail Price")
+                &&h("div",{style:{display:"flex",flexDirection:"column",gap:5,marginTop:5}},
+                  (function(){
+                    const mkRow=(key,field,label,bg,fg)=>h("div",{key:key,
+                      style:{display:"flex",alignItems:"center",gap:6}},
+                      h("span",{style:{fontSize:11,color:C.muted,width:64}},label),
+                      h("input",{type:"number",onFocus:e=>e.target.select(),
+                        value:markupPct["_item_"+key]??"",
+                        onChange:e=>setMarkupPct(p=>({...p,["_item_"+key]:e.target.value})),
+                        placeholder:"%",
+                        title:label+" markup % — ikaw ang magdedesisyon",
+                        style:{width:60,padding:"7px",border:"1px solid "+C.border,
+                          borderRadius:6,fontSize:13,outline:"none"}}),
+                      h("button",{
+                        onClick:()=>{
+                          const pct=parseFloat(markupPct["_item_"+key]);
+                          if(!(pct>=0)){alert("Ilagay muna ang markup % sa box bago i-Fill.");return;}
+                          setField(field,
+                            Math.round((Number( item.manualCost)||0)*(1+pct/100)*100)/100);
+                        },
+                        title:"Fill "+label+" from cost + the % beside it",
+                        style:{padding:"7px 10px",background:bg,border:"none",
+                          borderRadius:6,color:fg,fontWeight:700,fontSize:12,
+                          cursor:"pointer"}},"Fill")
+                    );
+                    return [
+                      mkRow("r","basePrice","Retail ₱","#ECEFF1",C.muted),
+                      mkRow("f","franchiseePrice","Franchisee ₱","#FFF3E0","#BF360C"),
+                      mkRow("w","wholesalePrice","Wholesale ₱","#F3E5F5","#6A1B9A")
+                    ];
+                  })()
                 ),
               (function(){
                 const c=Number( item.manualCost)||0;
@@ -5946,26 +5957,33 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     ((m2/p)*100).toFixed(0)+"%");
                 })()
               ),
-              Number(v.cost)>0&&h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0}},
-                h("input",{type:"number",onFocus:e=>e.target.select(),
-                  value:markupPct[v.id]??"",
-                  onChange:e=>setMarkupPct(p=>({...p,[v.id]:e.target.value})),
-                  placeholder:"%",
-                  title:"Markup % — ikaw ang magdedesisyon",
-                  style:{width:34,padding:"6px 2px",border:"1px solid "+C.border,
-                    borderRadius:5,fontSize:11,textAlign:"center",outline:"none"}}),
-                h("button",{
-                  onClick:()=>{
-                    const pct=parseFloat(markupPct[v.id]);
-                    if(!(pct>=0))return;
-                    setVariant(v.id,"priceAdd",
-                      Math.round((Number(v.cost)||0)*(1+pct/100)*100)/100);
-                  },
-                  title:"Fill the price from cost + the % above",
-                  style:{padding:"6px 7px",background:"#ECEFF1",border:"none",
-                    borderRadius:5,color:C.muted,fontWeight:700,fontSize:11,
-                    cursor:"pointer"}},"Fill ₱")
-              ),
+              // Each price type gets its OWN % box — retail, franchisee and
+              // wholesale markups are normally different numbers, so one
+              // shared box forced the same % on all three.
+              (function(){
+                const mkFill=(key,field,bg,fg,ttl)=>Number(v.cost)>0&&h("div",{
+                  style:{display:"flex",alignItems:"center",gap:2,flexShrink:0}},
+                  h("input",{type:"number",onFocus:e=>e.target.select(),
+                    value:markupPct[v.id+"_"+key]??"",
+                    onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
+                    placeholder:"%",
+                    title:ttl+" markup % — ikaw ang magdedesisyon",
+                    style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
+                      borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
+                  h("button",{
+                    onClick:()=>{
+                      const pct=parseFloat(markupPct[v.id+"_"+key]);
+                      if(!(pct>=0)){alert("Ilagay muna ang markup % sa box bago i-Fill.");return;}
+                      setVariant(v.id,field,
+                        Math.round((Number(v.cost)||0)*(1+pct/100)*100)/100);
+                    },
+                    title:"Fill the "+ttl+" price from cost + the % beside it",
+                    style:{padding:"6px 5px",background:bg,border:"none",
+                      borderRadius:5,color:fg,fontWeight:700,fontSize:10,
+                      cursor:"pointer"}},"Fill")
+                );
+                return mkFill("r","priceAdd","#ECEFF1",C.muted,"RETAIL");
+              })(),
               h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
                 title:"Franchisee price for this size — leave blank to use "
                   +"the item's Franchisee Price fallback above"},
@@ -5975,10 +5993,34 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                   onChange:e=>setVariant(v.id,"franchiseePriceAdd",
                     e.target.value===""?0:(parseFloat(e.target.value)||0)),
                   placeholder:"—",
-                  style:{width:55,padding:"7px",border:"1px solid #FFE0B2",
+                  style:{width:50,padding:"7px",border:"1px solid #FFE0B2",
                     borderRadius:6,fontSize:13,outline:"none",textAlign:"center",
                     color:"#BF360C"}})
               ),
+              (function(){
+                const mkFill=(key,field,bg,fg,ttl)=>Number(v.cost)>0&&h("div",{
+                  style:{display:"flex",alignItems:"center",gap:2,flexShrink:0}},
+                  h("input",{type:"number",onFocus:e=>e.target.select(),
+                    value:markupPct[v.id+"_"+key]??"",
+                    onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
+                    placeholder:"%",
+                    title:ttl+" markup % — ikaw ang magdedesisyon",
+                    style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
+                      borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
+                  h("button",{
+                    onClick:()=>{
+                      const pct=parseFloat(markupPct[v.id+"_"+key]);
+                      if(!(pct>=0)){alert("Ilagay muna ang markup % sa box bago i-Fill.");return;}
+                      setVariant(v.id,field,
+                        Math.round((Number(v.cost)||0)*(1+pct/100)*100)/100);
+                    },
+                    title:"Fill the "+ttl+" price from cost + the % beside it",
+                    style:{padding:"6px 5px",background:bg,border:"none",
+                      borderRadius:5,color:fg,fontWeight:700,fontSize:10,
+                      cursor:"pointer"}},"Fill")
+                );
+                return mkFill("f","franchiseePriceAdd","#FFF3E0","#BF360C","FRANCHISEE");
+              })(),
               h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
                 title:"Wholesale price for this size — leave blank to use "
                   +"the item's Wholesale Price fallback above"},
@@ -5988,10 +6030,34 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                   onChange:e=>setVariant(v.id,"wholesalePriceAdd",
                     e.target.value===""?0:(parseFloat(e.target.value)||0)),
                   placeholder:"—",
-                  style:{width:55,padding:"7px",border:"1px solid #E1BEE7",
+                  style:{width:50,padding:"7px",border:"1px solid #E1BEE7",
                     borderRadius:6,fontSize:13,outline:"none",textAlign:"center",
                     color:"#6A1B9A"}})
               ),
+              (function(){
+                const mkFill=(key,field,bg,fg,ttl)=>Number(v.cost)>0&&h("div",{
+                  style:{display:"flex",alignItems:"center",gap:2,flexShrink:0}},
+                  h("input",{type:"number",onFocus:e=>e.target.select(),
+                    value:markupPct[v.id+"_"+key]??"",
+                    onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
+                    placeholder:"%",
+                    title:ttl+" markup % — ikaw ang magdedesisyon",
+                    style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
+                      borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
+                  h("button",{
+                    onClick:()=>{
+                      const pct=parseFloat(markupPct[v.id+"_"+key]);
+                      if(!(pct>=0)){alert("Ilagay muna ang markup % sa box bago i-Fill.");return;}
+                      setVariant(v.id,field,
+                        Math.round((Number(v.cost)||0)*(1+pct/100)*100)/100);
+                    },
+                    title:"Fill the "+ttl+" price from cost + the % beside it",
+                    style:{padding:"6px 5px",background:bg,border:"none",
+                      borderRadius:5,color:fg,fontWeight:700,fontSize:10,
+                      cursor:"pointer"}},"Fill")
+                );
+                return mkFill("w","wholesalePriceAdd","#F3E5F5","#6A1B9A","WHOLESALE");
+              })(),
               h("input",{value:v.tag||"",onChange:e=>setVariant(v.id,"tag",e.target.value),
                 placeholder:"Label (opt)",
                 style:{width:70,padding:"7px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,outline:"none"}}),
@@ -9331,7 +9397,7 @@ function renderDRDoc(po,cs,brs){
   }catch(e){}
 })();
 
-const BUILD = "20261130-154800";
+const BUILD = "20261130-160200";
 
 // PO docIds currently mid-delete (restore-stock-then-delete flow). A second
 // tap on the same 🗑 Delete button — e.g. an impatient re-tap because there's
