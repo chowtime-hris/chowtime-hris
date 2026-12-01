@@ -108,6 +108,10 @@ tbody tr:hover{background:#fbf6ea;}
 .cal-cell .cal-daynum{font-size:12px;font-weight:700;}
 .cal-cell .cal-mark{font-size:9px;color:var(--maroon);font-weight:700;text-align:center;line-height:1.2;}
 @media(max-width:640px){.cal-cell{min-height:40px;}.cal-cell .cal-mark{font-size:8px;}}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:500;align-items:center;justify-content:center;padding:16px;}
+.modal-overlay.show{display:flex;}
+.modal-box{background:#fff;border-radius:12px;padding:22px;max-width:340px;width:100%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.3);}
+.statusSel{font-weight:700;padding:4px 6px;border-radius:6px;border:1px solid var(--line);}
 </style>
 <style>
 /* ===== LOGIN GATE ===== */
@@ -144,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261201-093800 -->
+<!-- BUILD:20261201-095500 -->
 </head>
 <body>
 
@@ -196,6 +200,15 @@ setTimeout(alignNavTop,300);
 </script>
 
 <main id="main"></main>
+
+<div id="qrViewModal" class="modal-overlay">
+  <div class="modal-box">
+    <h2 id="qrViewName" style="color:var(--maroon);margin:0 0 4px;">📱 Bank/GCash QR</h2>
+    <img id="qrViewImg" style="width:100%;max-width:260px;border-radius:10px;border:1px solid var(--line);margin:10px 0;">
+    <div id="qrViewDetails" style="font-size:13px;color:#5A5A5A;margin-bottom:14px;"></div>
+    <button class="btn ghost" type="button" onclick="document.getElementById('qrViewModal').classList.remove('show')">Close</button>
+  </div>
+</div>
 
 <script>
 /* The whole application now lives inside bootApp(). It is called only after
@@ -535,7 +548,9 @@ let state = {
   materials: {},    // cutoffKey -> { skuCode: qty }
   sideJobs: {},     // cutoffKey -> { staffId: amount }
   ledger: {},        // staffId -> [ {id,type:'loan'|'fine'|'ca'|'payment'|'cashfund_add'|'cashfund_deduct',amount,date,note} ]
-  deductions: {}     // cutoffKey -> { staffId: {sss,philhealth,pagibig} }
+  deductions: {},    // cutoffKey -> { staffId: {sss,philhealth,pagibig} }
+  prodPayrollLog: {}, // cutoffKey -> { releasedAt, rows:[{id,name,days,gross,totalDeduction,net}] } — set by "Release & Log This Cut-off"
+  prodPaidStatus: {}  // cutoffKey -> { staffId: 'paid'|'unpaid' } — bookkeeping only, set by the Payroll tab's Status dropdown
 };
 // Seeded before anything renders, so the batch rows know from the first paint
 // which items are counted in packs.
@@ -626,7 +641,7 @@ function initFirebase(cfgStr, fromSaved){
     // fresh/empty cloud database never wipes out data that only ever lived on this device.
     DB.ref('chowtimeProduction').once('value').then(snap=>{
       const cloud = snap.val() || {};
-      const sections = ['staff','products','production','skus','materials','sideJobs','ledger','deductions'];
+      const sections = ['staff','products','production','skus','materials','sideJobs','ledger','deductions','prodPayrollLog','prodPaidStatus'];
       const updates = {};
       sections.forEach(key=>{
         const cloudHas = cloud[key] && Object.keys(cloud[key]).length>0;
@@ -647,6 +662,8 @@ function initFirebase(cfgStr, fromSaved){
           state.sideJobs = v.sideJobs || {};
           state.ledger = v.ledger || {};
           state.deductions = v.deductions || {};
+          state.prodPayrollLog = v.prodPayrollLog || {};
+          state.prodPaidStatus = v.prodPaidStatus || {};
           persistLocalState();
           // A cloud change fires on every write — including this device's own
           // save — and a full redraw rebuilds every input and checkbox from
@@ -772,6 +789,7 @@ const ALL_TABS = [
   {tab:'staff', label:'Staff & Rates', icon:'👥'},
   {tab:'materials', label:'Materials & Side Jobs', icon:'📦'},
   {tab:'loans', label:'Deductions', icon:'🏦'},
+  {tab:'payroll', label:'Payroll', icon:'💰'},
   {tab:'payslip', label:'Payslip', icon:'🧾'},
   {tab:'thirteenth', label:'13th Month Pay', icon:'🎁'},
   {tab:'settings', label:'Settings', icon:'⚙️'}
@@ -877,6 +895,7 @@ function render(){
   if(activeTab==='staff') renderStaff(main);
   if(activeTab==='materials') renderMaterials(main);
   if(activeTab==='loans') renderLoans(main);
+  if(activeTab==='payroll') renderProdPayroll(main);
   if(activeTab==='payslip') renderPayslip(main);
   if(activeTab==='thirteenth') renderThirteenth(main);
   if(activeTab==='settings') renderSettings(main);
@@ -1409,6 +1428,17 @@ function renderStaff(main){
       <div><label>ID number</label><input id="nId" placeholder="CT-0007" value="${editing?(editing.idNumber||''):''}"></div>
       <div><label>Bank / account no.</label><input id="nAcc" value="${editing?(editing.account||''):''}"></div>
       <div><label>Email (for payslips)</label><input id="nEmail" type="email" placeholder="name@example.com" value="${editing?(editing.email||''):''}"></div>
+      <div style="grid-column:1/-1;">
+        <label>Bank/GCash QR Code</label>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+          <input type="file" id="nQrFile" accept="image/*">
+          <img id="nQrPreview" data-qr="${editing&&editing.gcashQR?editing.gcashQR:''}"
+            style="max-width:90px;max-height:90px;border:1px solid var(--line);border-radius:8px;object-fit:contain;display:${editing&&editing.gcashQR?'inline-block':'none'};"
+            src="${editing&&editing.gcashQR?editing.gcashQR:''}">
+          <button type="button" class="btn ghost sm" id="nQrRemoveBtn" style="display:${editing&&editing.gcashQR?'inline-block':'none'};">🗑 Remove QR</button>
+        </div>
+        <div style="font-size:11px;color:#5A5A5A;margin-top:4px;">I-upload ang screenshot ng QR na ipinadala ng staff (GCash o bank). Awtomatikong ia-resize.</div>
+      </div>
     </div>
     <h2 style="margin-top:16px">Piece rates (₱ per unit)</h2>
     <!-- Filling seventeen boxes by hand for every new hire is the whole
@@ -1527,6 +1557,42 @@ function renderStaff(main){
     rateMsg('Set '+n+' rate'+(n===1?'':'s')+' to \u20b1'+v, true);
   };
 
+  // QR upload — shrinks to a reasonable scan size (longest side capped at
+  // 500px, re-encoded as JPEG) so it never bloats the saved record; a
+  // straight phone screenshot can be several MB raw.
+  const nQrFile = document.getElementById('nQrFile');
+  if(nQrFile) nQrFile.onchange = (ev)=>{
+    const file = ev.target.files && ev.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = (e)=>{
+      const img = new Image();
+      img.onload = ()=>{
+        const maxSide=500; let w=img.width, h=img.height;
+        if(w>=h && w>maxSide){ h=Math.round(h*maxSide/w); w=maxSide; }
+        else if(h>maxSide){ w=Math.round(w*maxSide/h); h=maxSide; }
+        const canvas=document.createElement('canvas');
+        canvas.width=w; canvas.height=h;
+        canvas.getContext('2d').drawImage(img,0,0,w,h);
+        const dataUrl = canvas.toDataURL('image/jpeg',0.85);
+        const preview = document.getElementById('nQrPreview');
+        preview.src = dataUrl; preview.dataset.qr = dataUrl; preview.style.display='inline-block';
+        const rmBtn = document.getElementById('nQrRemoveBtn');
+        if(rmBtn) rmBtn.style.display='inline-block';
+      };
+      img.onerror = ()=>alert('Hindi ma-read ang image na ito. Subukan ulit ng ibang file.');
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
+  const nQrRemoveBtn = document.getElementById('nQrRemoveBtn');
+  if(nQrRemoveBtn) nQrRemoveBtn.onclick = ()=>{
+    const preview = document.getElementById('nQrPreview');
+    preview.src=''; preview.dataset.qr=''; preview.style.display='none';
+    nQrRemoveBtn.style.display='none';
+    if(nQrFile) nQrFile.value='';
+  };
+
   document.getElementById('addStaffBtn').onclick = ()=>{
     const name = document.getElementById('nName').value.trim();
     if(!name){ alert('Enter a name'); return; }
@@ -1537,6 +1603,7 @@ function renderStaff(main){
       idNumber: document.getElementById('nId').value.trim(),
       account: document.getElementById('nAcc').value.trim(),
       email: document.getElementById('nEmail').value.trim(),
+      gcashQR: document.getElementById('nQrPreview')?.dataset?.qr || '',
       rates
     };
     if(editingStaffId){
@@ -2100,6 +2167,200 @@ function renderEmailAllStep(ck){
     renderEmailAllStep(ck);
   };
   document.getElementById('emailAllStopBtn').onclick = ()=>{ out.innerHTML=''; };
+}
+
+// Paid / Unpaid flag per staff per cut-off — bookkeeping only (whether the
+// money actually went OUT to that person), separate from Release (which
+// just locks/logs the computed figures) and from "Record salaries to POS"
+// (which posts the expense). Nothing else reads this value.
+function setProdPaidStatus(ck, sid, value){
+  if(!state.prodPaidStatus[ck]) state.prodPaidStatus[ck] = {};
+  state.prodPaidStatus[ck][sid] = value;
+  saveState('prodPaidStatus', state.prodPaidStatus);
+}
+window.setProdPaidStatus = setProdPaidStatus;
+
+// Shows one staff member's saved Bank/GCash QR big enough to scan — used by
+// the "Show" button in the Payroll tab when it's time to pay them.
+function showStaffQR(sid){
+  const s = state.staff[sid];
+  if(!s) return;
+  if(!s.gcashQR){
+    alert(`Walang naka-save na Bank/GCash QR para kay ${s.name}.\n\nI-upload muna sa Staff & Rates tab (tap "Edit" sa pangalan niya).`);
+    return;
+  }
+  document.getElementById('qrViewName').textContent = `📱 ${s.name}`;
+  document.getElementById('qrViewImg').src = s.gcashQR;
+  document.getElementById('qrViewDetails').textContent = s.account ? `Account: ${s.account}` : '';
+  document.getElementById('qrViewModal').classList.add('show');
+}
+window.showStaffQR = showStaffQR;
+
+/* ---------- BULK PAYROLL (all staff, one cut-off) ---------- */
+// How many distinct days within the cutoff this staff actually had credited
+// production — "Days" on the bulk table. Piece-rate crew have no DTR, so a
+// "day worked" here means a day with production actually logged for them.
+function staffDaysInCutoff(sid, ck){
+  let n=0;
+  cutoffDatesForKey(ck).forEach(d=>{
+    const day = state.production[d];
+    if(day && dailyIncomeForStaff(day, sid) > 0) n++;
+  });
+  return n;
+}
+function prodPayrollRows(ck){
+  return activeStaffList().map(s=>{
+    const d = computePayslip(s.id, ck, 0, 0, 0); // no SSS/PhilHealth/Pag-IBIG entered here — same as Email All
+    return {id:s.id, name:s.name, days:staffDaysInCutoff(s.id, ck),
+      gross:d.gross, totalDeduction:d.totalDeduction, net:d.net};
+  });
+}
+function renderProdPayroll(main){
+  const keys = allCutoffKeysWithData();
+  if(!keys.includes(cutoffKeyFor(todayISO()))) keys.unshift(cutoffKeyFor(todayISO()));
+  main.innerHTML = `
+  <div class="card">
+    <h2>💰 Payroll Computation</h2>
+    <div class="grid cols-2" style="max-width:280px;margin-bottom:12px;">
+      <div><label>Cutoff period</label><select id="ppCutoff">${keys.map(k=>`<option value="${k}">${cutoffLabel(k)}</option>`).join('')}</select></div>
+    </div>
+    <div class="row" style="margin-bottom:12px;">
+      <button class="btn gold" id="ppComputeBtn">⚡ Compute All</button>
+      <button class="btn" id="ppReleaseBtn" style="background:#2E7D32;">🔒 Release &amp; Log This Cut-off</button>
+      <button class="btn ghost" id="ppExportBtn">📤 Export CSV</button>
+      <button class="btn" id="ppPosBtn" style="background:#8E24AA;">🏪 Record salaries to POS (Expense + Cash In)</button>
+    </div>
+    <div id="ppReleaseBanner"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Staff</th><th>Days</th><th>Gross</th><th>Deductions</th><th>Net Pay</th><th>Status</th><th>QR</th></tr></thead>
+        <tbody id="ppBody"></tbody>
+      </table>
+    </div>
+    <div class="msg info" style="margin-top:10px;">Deductions here = ledger-based loan/fine/CA payments + cash fund payouts only. SSS/PhilHealth/Pag-IBIG are not entered in this bulk view — use Payslip for a staff member that needs those.</div>
+  </div>`;
+
+  const csel = document.getElementById('ppCutoff');
+  function refresh(){
+    const ck = csel.value;
+    const rows = prodPayrollRows(ck);
+    document.getElementById('ppBody').innerHTML = rows.map(r=>{
+      const status = (state.prodPaidStatus[ck] && state.prodPaidStatus[ck][r.id]) || 'unpaid';
+      return `
+      <tr><td><strong>${r.name}</strong></td><td>${r.days}</td>
+        <td style="color:var(--good);font-weight:600;">₱${fmt(r.gross)}</td>
+        <td>₱${fmt(r.totalDeduction)}</td>
+        <td style="font-weight:700;color:var(--maroon);">₱${fmt(r.net)}</td>
+        <td>
+          <select class="statusSel" style="color:${status==='paid'?'var(--good)':'var(--bad)'};"
+            onchange="setProdPaidStatus('${ck}','${r.id}',this.value); this.style.color=this.value==='paid'?'var(--good)':'var(--bad)';">
+            <option value="unpaid" ${status==='unpaid'?'selected':''}>Unpaid</option>
+            <option value="paid" ${status==='paid'?'selected':''}>Paid</option>
+          </select>
+        </td>
+        <td><button type="button" class="btn ghost sm" onclick="showStaffQR('${r.id}')">📱 Show</button></td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="7" class="empty">No staff.</td></tr>`;
+    const banner = document.getElementById('ppReleaseBanner');
+    const rel = state.prodPayrollLog[ck];
+    if(rel){
+      const relRows = rel.rows||[];
+      const relTotal = relRows.reduce((a,x)=>a+(x.net||0),0);
+      banner.innerHTML = `<div class="msg info">Released ${new Date(rel.releasedAt).toLocaleString('en-PH')}. ${relRows.length} staff, ₱${fmt(relTotal)} net. The table above is recomputed live — the released snapshot is kept unchanged.</div>`;
+    } else {
+      banner.innerHTML = '';
+    }
+  }
+  csel.onchange = refresh;
+  document.getElementById('ppComputeBtn').onclick = refresh;
+  refresh();
+
+  document.getElementById('ppReleaseBtn').onclick = ()=>{
+    const ck = csel.value;
+    const rows = prodPayrollRows(ck);
+    const total = rows.reduce((a,r)=>a+r.net,0);
+    const already = state.prodPayrollLog[ck];
+    let msg = `Release ${cutoffLabel(ck)}?\n\nStaff: ${rows.length}\nTotal net: ₱${fmt(total)}\n\nThis saves a snapshot for the record.`;
+    if(already) msg = `⚠️ ${cutoffLabel(ck)} was already released on ${new Date(already.releasedAt).toLocaleString('en-PH')}.\n\nReleasing again overwrites that snapshot.\n\n`+msg;
+    if(!confirm(msg)) return;
+    state.prodPayrollLog[ck] = {releasedAt: Date.now(), rows};
+    saveState('prodPayrollLog', state.prodPayrollLog);
+    refresh();
+  };
+
+  document.getElementById('ppExportBtn').onclick = ()=>{
+    const ck = csel.value;
+    const rows = prodPayrollRows(ck);
+    const header = ['Staff','Days','Gross','Deductions','Net Pay'];
+    const lines = [header.join(',')];
+    rows.forEach(r=>lines.push([r.name,r.days,r.gross.toFixed(2),r.totalDeduction.toFixed(2),r.net.toFixed(2)]
+      .map(v=>String(v).includes(',')?`"${v}"`:v).join(',')));
+    downloadBlob(lines.join('\n'), `chowtime_production_payroll_${ck}.csv`, 'text/csv');
+  };
+
+  document.getElementById('ppPosBtn').onclick = ()=>recordProdSalariesToPOS(csel.value);
+}
+
+// Mirrors the HRIS Payroll's "Record salaries to POS (Expense + Cash In)" —
+// same two collections (expenses + cash_log), same shape, GROSS not net
+// (loans/CA/cash fund are not actually taken from the drawer's cash). This
+// app has no per-staff branch, so every posting goes under Main ("ct-main"),
+// since the commissary/production crew's pay is Main's expense.
+const PROD_POS_BRANCH = 'ct-main';
+async function recordProdSalariesToPOS(ck){
+  const fs = posDB();
+  if(!fs){ alert('Not connected to the POS database yet. Wait a moment and try again.'); return; }
+  const label = cutoffLabel(ck);
+  const posted = (JSON.parse(localStorage.getItem('prodSalaryPostedToPOS')||'{}'));
+  if(posted[ck]){
+    if(!confirm(`Salaries for ${label} were already recorded to the POS on `
+      + new Date(posted[ck].at).toLocaleString('en-PH')
+      + `.\n\nRecord AGAIN? This will create duplicate expense + cash-in entries.`)) return;
+  }
+  const rows = prodPayrollRows(ck).filter(r=>r.gross>0);
+  if(!rows.length){ alert(`No staff with gross pay for ${label}.`); return; }
+  const grand = rows.reduce((a,r)=>a+r.gross,0);
+  if(!confirm(`Record ${rows.length} salary expense(s) + matching cash-in to the POS (branch: Main) for ${label}?\n\n`
+    + `Total gross: ₱${fmt(grand)}\n\nCash In is added so the drawer is not short. Loans/CA/cash fund are not taken from cash, so both use GROSS.`)) return;
+
+  const today = posLocalDate();
+  const ts = ()=>firebase.firestore.FieldValue.serverTimestamp();
+  let okE=0, okC=0, failed=0, firstErr='';
+  for(const r of rows){
+    const gross = Math.round(r.gross*100)/100;
+    try{
+      await fs.collection('expenses').add({
+        branch: PROD_POS_BRANCH, cat:'Salary', desc:`Salary — ${r.name} (${label})`,
+        amount: gross, date: today, fromDrawer: true, enteredOn: today,
+        by: 'Production', status: 'approved',
+        salaryPeriod: ck, salaryEmpId: r.id, source: 'production', timestamp: ts()
+      });
+      okE++;
+      await fs.collection('cash_log').add({
+        branch: PROD_POS_BRANCH, type:'in', desc:`Salary payout — ${r.name} (${label})`,
+        amount: gross, date: today,
+        time: new Date().toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'}),
+        by: 'Production', salaryPeriod: ck, salaryEmpId: r.id, source: 'production',
+        timestamp: ts(), at: ts()
+      });
+      okC++;
+    }catch(e){
+      failed++;
+      if(!firstErr) firstErr = String((e&&e.code)||(e&&e.message)||e);
+      console.warn('POS post failed for', r.name, e);
+    }
+  }
+  if(okE>0){
+    posted[ck] = {at: Date.now(), count: okE, total: grand};
+    try{ localStorage.setItem('prodSalaryPostedToPOS', JSON.stringify(posted)); }catch(e){}
+  }
+  if(failed && okE===0){
+    alert(`None recorded for ${label} — all ${failed} failed.\n\nReason: ${firstErr}\n\nMost likely the POS database rules block this app. Tell your developer to allow expenses + cash_log writes.`);
+    return;
+  }
+  alert(`Done for ${label}:\n\n${okE} salary expense(s) recorded\n${okC} cash-in entr(ies) recorded\n`
+    + (failed?`${failed} FAILED — check connection and retry\n`:'')
+    + `\nTotal gross: ₱${fmt(grand)}`);
 }
 
 function renderPayslip(main){
