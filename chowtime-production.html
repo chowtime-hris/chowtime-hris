@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261201-104000 -->
+<!-- BUILD:20261201-115800 -->
 </head>
 <body>
 
@@ -2250,14 +2250,20 @@ function prodPayrollRows(ck){
       gross:d.gross, totalDeduction:d.totalDeduction, net:d.net};
   });
 }
+// Which cutoff the Payroll tab's dropdown is on — kept OUTSIDE render() so a
+// cloud-sync round-trip (every save, including this device's own, fires a
+// full re-render) rebuilds the dropdown pointed at the same cutoff, instead
+// of silently snapping back to today's.
+let ppSelectedCutoff = null;
 function renderProdPayroll(main){
   const keys = allCutoffKeysWithData();
   if(!keys.includes(cutoffKeyFor(todayISO()))) keys.unshift(cutoffKeyFor(todayISO()));
+  if(!ppSelectedCutoff || !keys.includes(ppSelectedCutoff)) ppSelectedCutoff = keys[0];
   main.innerHTML = `
   <div class="card">
     <h2>💰 Payroll Computation</h2>
     <div class="grid cols-2" style="max-width:280px;margin-bottom:12px;">
-      <div><label>Cutoff period</label><select id="ppCutoff">${keys.map(k=>`<option value="${k}">${cutoffLabel(k)}</option>`).join('')}</select></div>
+      <div><label>Cutoff period</label><select id="ppCutoff">${keys.map(k=>`<option value="${k}" ${k===ppSelectedCutoff?'selected':''}>${cutoffLabel(k)}</option>`).join('')}</select></div>
     </div>
     <div class="row" style="margin-bottom:12px;">
       <button class="btn gold" id="ppComputeBtn">⚡ Compute All</button>
@@ -2278,6 +2284,7 @@ function renderProdPayroll(main){
   const csel = document.getElementById('ppCutoff');
   function refresh(){
     const ck = csel.value;
+    ppSelectedCutoff = ck; // remember across the next cloud-triggered re-render
     const rows = prodPayrollRows(ck);
     document.getElementById('ppBody').innerHTML = rows.map(r=>{
       const status = (state.prodPaidStatus[ck] && state.prodPaidStatus[ck][r.id]) || 'unpaid';
