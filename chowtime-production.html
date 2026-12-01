@@ -23,14 +23,20 @@
 }
 *{box-sizing:border-box;}
 body{margin:0;font-family:'Segoe UI',Arial,sans-serif;background:var(--cream);color:var(--ink);}
-header.app{background:#FFFFFF;color:#111111;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:50;box-shadow:0 2px 8px rgba(0,0,0,.25);}
+header.app{background:#FFFFFF;color:#111111;padding:10px 18px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 12px rgba(0,0,0,.15);}
 header.app .brand{display:flex;align-items:center;gap:10px;}
-header.app .brand .mark{width:36px;height:36px;border-radius:8px;background:var(--gold);color:var(--maroon-dark);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;}
-header.app h1{font-size:16px;margin:0;letter-spacing:.3px;}
-header.app .sub{font-size:11px;opacity:.8;}
-nav.tabs{display:flex;overflow-x:auto;background:#FFFFFF;position:sticky;top:60px;z-index:49;-webkit-overflow-scrolling:touch;}
-nav.tabs button{flex:0 0 auto;background:none;border:none;color:#5A5A5A;padding:12px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent;}
-nav.tabs button.active{color:#111111;border-bottom:3px solid var(--gold);background:rgba(255,255,255,.06);}
+header.app .brand .mark{width:32px;height:32px;border-radius:8px;background:var(--maroon);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;}
+header.app h1{font-size:17px;margin:0;letter-spacing:.2px;font-weight:700;color:#111;}
+header.app .sub{font-size:10px;color:var(--gold);font-weight:700;letter-spacing:1.5px;text-transform:uppercase;opacity:1;}
+.header-right{display:flex;align-items:center;gap:10px;}
+/* Pill-style nav, same look as the Payroll system — icon + label, filled
+   purple pill on the active tab instead of an underline. Sticky offset is
+   set from JS (alignNavTop) rather than a hardcoded px, since the header
+   can wrap to two lines on a narrow tablet (see the flex-wrap rule below). */
+nav.tabs{display:flex;gap:2px;overflow-x:auto;background:#FFFFFF;position:sticky;z-index:99;padding:7px 14px;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+nav.tabs::-webkit-scrollbar{display:none;}
+nav.tabs button{flex:0 0 auto;background:none;border:none;color:#5A5A5A;padding:7px 14px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:.15s;}
+nav.tabs button.active,nav.tabs button:hover{background:var(--maroon);color:#fff;}
 main{max-width:1100px;margin:0 auto;padding:16px;padding-bottom:60px;}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.04);}
 .card h2{margin:0 0 12px;font-size:15px;color:var(--maroon);border-bottom:2px solid var(--gold-light);padding-bottom:8px;}
@@ -138,7 +144,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261116-160500 -->
+<!-- BUILD:20261201-093800 -->
 </head>
 <body>
 
@@ -150,9 +156,11 @@ header.app .brand{flex:1 1 100%;}
       <div class="sub" id="headerSub">Piece-rate output &amp; payroll tracker</div>
     </div>
   </div>
-  <span id="connBadge" class="badge-conn off">Offline (local)</span>
-  <span id="ctWho"></span>
-  <button id="ctSignOut" type="button">Sign out</button>
+  <div class="header-right">
+    <span id="connBadge" class="badge-conn off">Offline (local)</span>
+    <span id="ctWho"></span>
+    <button id="ctSignOut" type="button">Sign out</button>
+  </div>
 </header>
 
 <div id="ctGate">
@@ -172,6 +180,20 @@ header.app .brand{flex:1 1 100%;}
 </div>
 
 <nav class="tabs" id="tabs"></nav>
+<script>
+// Keeps the pill-nav sitting exactly below the header, even when the header
+// wraps to two lines on a narrow tablet (see the flex-wrap rule further
+// down) — a hardcoded px offset would drift and either overlap the header
+// or leave a gap depending on how the header wrapped.
+function alignNavTop(){
+  const h=document.querySelector('header.app');
+  const n=document.getElementById('tabs');
+  if(h&&n) n.style.top=h.offsetHeight+'px';
+}
+window.addEventListener('load',alignNavTop);
+window.addEventListener('resize',alignNavTop);
+setTimeout(alignNavTop,300);
+</script>
 
 <main id="main"></main>
 
@@ -744,21 +766,23 @@ if(SUPERVISOR_MODE){
   if(hs) hs.textContent = 'Supervisor view — production entry only';
 }
 const ALL_TABS = [
-  {tab:'dashboard', label:'Dashboard'},
-  {tab:'entry', label:'Production Entry'},
-  {tab:'log', label:'Production Log'},
-  {tab:'staff', label:'Staff & Rates'},
-  {tab:'materials', label:'Materials & Side Jobs'},
-  {tab:'loans', label:'Deductions'},
-  {tab:'payslip', label:'Payslip'},
-  {tab:'settings', label:'Settings'}
+  {tab:'dashboard', label:'Dashboard', icon:'📊'},
+  {tab:'entry', label:'Production Entry', icon:'✍️'},
+  {tab:'log', label:'Production Log', icon:'📋'},
+  {tab:'staff', label:'Staff & Rates', icon:'👥'},
+  {tab:'materials', label:'Materials & Side Jobs', icon:'📦'},
+  {tab:'loans', label:'Deductions', icon:'🏦'},
+  {tab:'payslip', label:'Payslip', icon:'🧾'},
+  {tab:'thirteenth', label:'13th Month Pay', icon:'🎁'},
+  {tab:'settings', label:'Settings', icon:'⚙️'}
 ];
 const SUPERVISOR_ALLOWED_TABS = ['entry','log'];
 const VISIBLE_TABS = SUPERVISOR_MODE ? ALL_TABS.filter(t=>SUPERVISOR_ALLOWED_TABS.includes(t.tab)) : ALL_TABS;
 let activeTab = SUPERVISOR_MODE ? 'entry' : 'dashboard';
 function renderNav(){
   const nav = document.getElementById('tabs');
-  nav.innerHTML = VISIBLE_TABS.map(t=>`<button data-tab="${t.tab}" class="${t.tab===activeTab?'active':''}">${t.label}</button>`).join('');
+  nav.innerHTML = VISIBLE_TABS.map(t=>`<button data-tab="${t.tab}" class="${t.tab===activeTab?'active':''}">${t.icon} ${t.label}</button>`).join('');
+  if(typeof alignNavTop==='function') alignNavTop();
 }
 renderNav();
 document.getElementById('tabs').addEventListener('click', e=>{
@@ -854,6 +878,7 @@ function render(){
   if(activeTab==='materials') renderMaterials(main);
   if(activeTab==='loans') renderLoans(main);
   if(activeTab==='payslip') renderPayslip(main);
+  if(activeTab==='thirteenth') renderThirteenth(main);
   if(activeTab==='settings') renderSettings(main);
 }
 
@@ -2211,6 +2236,68 @@ function pushToHrisFeed(staffId, cutoffKey, payload){
       statusEl.className='msg err no-print';
       statusEl.textContent = 'Could not send: '+err.message;
     });
+}
+
+/* ---------- 13TH MONTH PAY ---------- */
+// Piece-rate crew have no fixed monthly "basic" the way HRIS employees do —
+// their basic IS whatever they actually earned per piece. So Total Basic
+// here is the real sum of staffCutoffProduction(...).total (production
+// earnings only — side jobs/income share are a separate category and are
+// deliberately left out) across every cutoff of the selected year, read
+// straight from the daily production records. No "Release" step exists in
+// this system, so unlike the HRIS Payroll's 13th Month tab, nothing here
+// depends on anyone having clicked a button first.
+function thirteenthCutoffsForYear(year){
+  const list=[];
+  for(let m=1;m<=12;m++){
+    list.push(`${year}-${String(m).padStart(2,'0')}-C1`);
+    list.push(`${year}-${String(m).padStart(2,'0')}-C2`);
+  }
+  return list;
+}
+function renderThirteenth(main){
+  const staffList = activeStaffList();
+  const nowY = new Date().getFullYear();
+  main.innerHTML = `
+  <div class="card">
+    <h2>🎁 13th Month Pay</h2>
+    <div class="msg info">13th Month Pay = Total piece-rate earnings for the year ÷ 12. Side jobs / income share are not included.</div>
+    <div class="grid cols-2" style="max-width:200px;margin-bottom:14px;">
+      <div><label>Year</label><select id="th13Year"></select></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Staff</th><th>Cutoffs With Data</th><th>Total Piece-Rate Earnings (YTD)</th><th>13th Month Pay</th></tr></thead>
+        <tbody id="th13Body"></tbody>
+      </table>
+    </div>
+  </div>`;
+  const ysel = document.getElementById('th13Year');
+  for(let y=nowY-2;y<=nowY+1;y++){
+    const opt=document.createElement('option');
+    opt.value=String(y); opt.textContent=String(y);
+    if(y===nowY) opt.selected=true;
+    ysel.appendChild(opt);
+  }
+  ysel.onchange = renderTh13Body;
+  function renderTh13Body(){
+    const year = Number(ysel.value)||nowY;
+    const cutoffs = thirteenthCutoffsForYear(year);
+    document.getElementById('th13Body').innerHTML = staffList.map(s=>{
+      let ytd=0, cutoffsFound=0;
+      cutoffs.forEach(ck=>{
+        const hasData = cutoffDatesForKey(ck).some(d=>!!state.production[d]);
+        if(hasData) cutoffsFound++;
+        ytd += staffCutoffProduction(s.id, ck).total;
+      });
+      const th = ytd/12;
+      return `<tr><td><strong>${s.name}</strong></td>
+        <td style="text-align:center;color:#5A5A5A;">${cutoffsFound} / ${cutoffs.length}</td>
+        <td>₱${fmt(ytd)}</td>
+        <td style="font-weight:700;color:var(--maroon);">₱${fmt(th)}</td></tr>`;
+    }).join('') || `<tr><td colspan="4" class="empty">No staff.</td></tr>`;
+  }
+  renderTh13Body();
 }
 
 /* ---------- SETTINGS ---------- */
