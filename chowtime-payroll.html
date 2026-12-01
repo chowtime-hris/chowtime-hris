@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261201-075800 -->
+<!-- BUILD:20261201-123100 -->
 </head>
 <body>
 
@@ -1048,6 +1048,7 @@ tbody td{padding:9px 11px;}
   <div class="modal-box" style="max-width:340px;text-align:center;">
     <h2 id="qr-view-name">📱 Bank/GCash QR</h2>
     <img id="qr-view-img" style="width:100%;max-width:280px;border-radius:10px;border:1px solid var(--line);margin:10px 0;">
+    <div id="qr-view-amount" style="display:none;background:#fff8e1;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;"></div>
     <div id="qr-view-details" style="font-size:13px;color:var(--muted);margin-bottom:14px;"></div>
     <button class="btn btn-secondary" onclick="closeModal('qr-view-modal')">Close</button>
   </div>
@@ -3553,7 +3554,11 @@ window.removeQRPreview = removeQRPreview;
 
 // Shows one employee's saved Bank/GCash QR big enough to scan — used by the
 // "📱" button in the Payroll Computation table when it's time to pay them.
-function showEmployeeQR(empId) {
+// netPay/periodLabel are passed in from that table row so the amount shown
+// is exactly what's on screen for that employee — no separate lookup that
+// could drift from it. Shown prominently so there's no mix-up on amount
+// while already in the GCash/bank app about to send.
+function showEmployeeQR(empId, netPay, periodLabel) {
   const emp = employees.find(e => e.id === empId);
   if (!emp) return;
   if (!emp.gcashQR) {
@@ -3562,6 +3567,15 @@ function showEmployeeQR(empId) {
   }
   document.getElementById('qr-view-name').textContent = `📱 ${emp.name}`;
   document.getElementById('qr-view-img').src = emp.gcashQR;
+  const amtBox = document.getElementById('qr-view-amount');
+  if (netPay != null && !isNaN(netPay)) {
+    amtBox.innerHTML = `${periodLabel ? `<div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">${periodLabel}</div>` : ''}
+      <div style="font-size:12px;color:var(--muted);margin-top:2px;">${emp.name} — Net Pay</div>
+      <div style="font-size:24px;font-weight:800;color:var(--brand);">₱${fmt(netPay)}</div>`;
+    amtBox.style.display = 'block';
+  } else {
+    amtBox.style.display = 'none';
+  }
   const details = [];
   if (emp.gcash) details.push(`GCash: ${emp.gcash}`);
   if (emp.bank) details.push(`Bank: ${emp.bank}`);
@@ -3809,7 +3823,7 @@ function computeAllPayroll() {
           <option value="paid" ${status==='paid'?'selected':''}>Paid</option>
         </select>
       </td>
-      <td><button type="button" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;" onclick="showEmployeeQR('${r.id}')">📱 Show</button></td>
+      <td><button type="button" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;" onclick="showEmployeeQR('${r.id}', ${r.net}, '${String(p.label||p.key||'').replace(/'/g,"\\'")}')">📱 Show</button></td>
     </tr>`;
   }).join('')||'<tr><td colspan="18" style="text-align:center;padding:20px;color:var(--muted);">No employees.</td></tr>';
 }
