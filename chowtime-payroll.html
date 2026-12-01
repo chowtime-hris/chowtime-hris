@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261130-113200 -->
+<!-- BUILD:20261201-075800 -->
 </head>
 <body>
 
@@ -609,10 +609,14 @@ tbody td{padding:9px 11px;}
 <div id="page-thirteenth" class="page">
   <div class="panel">
     <div class="panel-title"><span>🎁</span> 13th Month Pay</div>
-    <div class="alert alert-info">13th Month Pay = Total Basic Pay Earned ÷ 12. First ₱90,000 is tax-exempt per TRAIN Law.</div>
+    <div class="alert alert-info">13th Month Pay = Total Basic Pay Earned (sa mga na-release na cutoff) ÷ 12. First ₱90,000 is tax-exempt per TRAIN Law.</div>
+    <div class="form-group" style="max-width:220px;margin-bottom:14px;">
+      <label>Year</label>
+      <select id="thirteenth-year" onchange="renderThirteenth()" style="padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:14px;"></select>
+    </div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Employee</th><th>Monthly Basic</th><th>Total Basic YTD</th><th>13th Month Pay</th><th>Tax</th><th>Net 13th Month</th></tr></thead>
+        <thead><tr><th>Employee</th><th>Monthly Basic</th><th>Cutoffs Released</th><th>Total Basic (Actual)</th><th>13th Month Pay</th><th>Tax</th><th>Net 13th Month</th></tr></thead>
         <tbody id="thirteenth-tbody"></tbody>
       </table>
     </div>
@@ -5261,14 +5265,44 @@ setTimeout(() => { try { backfillLedger(); } catch(e) { console.warn(e); } }, 40
 //  13TH MONTH
 // ══════════════════════════════════════════════════════════
 function renderThirteenth(){
+  // Year selector — default to the current year, keep whatever was already
+  // picked if the dropdown is already populated.
+  const ysel=document.getElementById('thirteenth-year');
+  if(ysel && !ysel.options.length){
+    const nowY=new Date().getFullYear();
+    for(let y=nowY-2;y<=nowY+1;y++){
+      const opt=document.createElement('option');
+      opt.value=String(y); opt.textContent=String(y);
+      if(y===nowY) opt.selected=true;
+      ysel.appendChild(opt);
+    }
+  }
+  const year=+(ysel&&ysel.value)||new Date().getFullYear();
+  const yearPeriods=getPeriodsForYear(year);
+
   document.getElementById('thirteenth-tbody').innerHTML=employees.map(e=>{
-    const monthly=e.rate*26;const ytd=monthly*6;const th=ytd/12;
+    const monthly=e.rate*26;
+    // Total Basic (Actual) = sum of the `basic` pay actually released for
+    // this employee, over every cutoff of the selected year that has been
+    // Released (has a payrollLog snapshot) — not an estimate. A cutoff
+    // still unreleased (payroll not yet run for it) is simply not counted
+    // yet, same as the law intends ("basic pay actually earned").
+    let ytd=0, cutoffsFound=0;
+    yearPeriods.forEach(k=>{
+      const snap=payrollLog[k];
+      if(!snap||!snap.rows)return;
+      const row=snap.rows.find(r=>r.id===e.id);
+      if(row){ ytd+=Number(row.basic)||0; cutoffsFound++; }
+    });
+    const th=ytd/12;
     const taxable=Math.max(0,th-90000);const tax=computeTax(taxable*24)/24*12;const net=th-tax;
-    return `<tr><td><strong>${e.name}</strong></td><td>₱${fmt(monthly)}</td><td>₱${fmt(ytd)}</td>
+    return `<tr><td><strong>${e.name}</strong></td><td>₱${fmt(monthly)}</td>
+      <td style="text-align:center;color:var(--muted);">${cutoffsFound} / ${yearPeriods.length}</td>
+      <td>₱${fmt(ytd)}</td>
       <td style="color:var(--green);font-weight:600;">₱${fmt(th)}</td>
       <td>₱${fmt(Math.max(0,tax))}</td>
       <td style="font-weight:700;color:var(--brand);">₱${fmt(net)}</td></tr>`;
-  }).join('')||'<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--muted);">No employees.</td></tr>';
+  }).join('')||'<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">No employees.</td></tr>';
 }
 
 // ══════════════════════════════════════════════════════════
