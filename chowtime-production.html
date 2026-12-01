@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261201-095500 -->
+<!-- BUILD:20261201-104000 -->
 </head>
 <body>
 
@@ -550,7 +550,9 @@ let state = {
   ledger: {},        // staffId -> [ {id,type:'loan'|'fine'|'ca'|'payment'|'cashfund_add'|'cashfund_deduct',amount,date,note} ]
   deductions: {},    // cutoffKey -> { staffId: {sss,philhealth,pagibig} }
   prodPayrollLog: {}, // cutoffKey -> { releasedAt, rows:[{id,name,days,gross,totalDeduction,net}] } — set by "Release & Log This Cut-off"
-  prodPaidStatus: {}  // cutoffKey -> { staffId: 'paid'|'unpaid' } — bookkeeping only, set by the Payroll tab's Status dropdown
+  prodPaidStatus: {}, // cutoffKey -> { staffId: 'paid'|'unpaid' } — bookkeeping only, set by the Payroll tab's Status dropdown
+  holidays: {},       // dateISO -> 'RH' (Regular Holiday) | 'SH' (Special Holiday) — set in Settings
+  holidaySettings: {rh:2.0, sh:1.3} // total-pay multipliers when worked, e.g. rh:2.0 = 200% — adjustable in Settings
 };
 // Seeded before anything renders, so the batch rows know from the first paint
 // which items are counted in packs.
@@ -641,7 +643,7 @@ function initFirebase(cfgStr, fromSaved){
     // fresh/empty cloud database never wipes out data that only ever lived on this device.
     DB.ref('chowtimeProduction').once('value').then(snap=>{
       const cloud = snap.val() || {};
-      const sections = ['staff','products','production','skus','materials','sideJobs','ledger','deductions','prodPayrollLog','prodPaidStatus'];
+      const sections = ['staff','products','production','skus','materials','sideJobs','ledger','deductions','prodPayrollLog','prodPaidStatus','holidays','holidaySettings'];
       const updates = {};
       sections.forEach(key=>{
         const cloudHas = cloud[key] && Object.keys(cloud[key]).length>0;
@@ -664,6 +666,8 @@ function initFirebase(cfgStr, fromSaved){
           state.deductions = v.deductions || {};
           state.prodPayrollLog = v.prodPayrollLog || {};
           state.prodPaidStatus = v.prodPaidStatus || {};
+          state.holidays = v.holidays || {};
+          state.holidaySettings = v.holidaySettings || {rh:2.0, sh:1.3};
           persistLocalState();
           // A cloud change fires on every write — including this device's own
           // save — and a full redraw rebuilds every input and checkbox from
@@ -1428,6 +1432,7 @@ function renderStaff(main){
       <div><label>ID number</label><input id="nId" placeholder="CT-0007" value="${editing?(editing.idNumber||''):''}"></div>
       <div><label>Bank / account no.</label><input id="nAcc" value="${editing?(editing.account||''):''}"></div>
       <div><label>Email (for payslips)</label><input id="nEmail" type="email" placeholder="name@example.com" value="${editing?(editing.email||''):''}"></div>
+      <div><label>Basic Rate (₱/day) <span style="font-size:11px;color:#5A5A5A;">for holiday pay</span></label><input id="nBasicRate" type="number" step="any" min="0" placeholder="e.g. 450" value="${editing?(editing.basicRate||''):''}"></div>
       <div style="grid-column:1/-1;">
         <label>Bank/GCash QR Code</label>
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
@@ -1476,7 +1481,7 @@ function renderStaff(main){
   <div class="card">
     <h2>Current staff (${staffList.length})</h2>
     <div class="table-wrap"><table>
-      <thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Email</th>${state.products.map(p=>`<th>${p.code}</th>`).join('')}<th></th></tr></thead>
+      <thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Email</th><th>Basic Rate</th>${state.products.map(p=>`<th>${p.code}</th>`).join('')}<th></th></tr></thead>
       <tbody>
       ${staffList.length? staffList.map(s=>`
         <tr>
@@ -1484,10 +1489,11 @@ function renderStaff(main){
           <td><strong>${s.name}</strong></td>
           <td>${s.jobTitle||''}</td>
           <td>${s.email||'<span style="color:#C62828">not set</span>'}</td>
+          <td>${s.basicRate?('₱'+fmt(s.basicRate)):'<span style="color:#C62828">not set</span>'}</td>
           ${state.products.map(p=>`<td>₱${fmt((s.rates&&s.rates[p.code])||0)}</td>`).join('')}
           <td><button class="btn ghost sm editRate" data-id="${s.id}">Edit</button> <button class="btn danger sm delStaff" data-id="${s.id}">Remove</button></td>
         </tr>
-      `).join('') : `<tr><td colspan="${5+state.products.length}" class="empty">No staff added yet.</td></tr>`}
+      `).join('') : `<tr><td colspan="${6+state.products.length}" class="empty">No staff added yet.</td></tr>`}
       </tbody>
     </table></div>
   </div>
@@ -1603,6 +1609,7 @@ function renderStaff(main){
       idNumber: document.getElementById('nId').value.trim(),
       account: document.getElementById('nAcc').value.trim(),
       email: document.getElementById('nEmail').value.trim(),
+      basicRate: Number(document.getElementById('nBasicRate').value)||0,
       gcashQR: document.getElementById('nQrPreview')?.dataset?.qr || '',
       rates
     };
@@ -2014,11 +2021,38 @@ function renderCashFundRows(){
 /* ---------- PAYSLIP ---------- */
 // Shared calculation, used by the single Generate preview, the single Email
 // button, AND the Email All queue below — one source of numbers, three callers.
+// Regular/Special holiday premiums (DOLE): default 200% total when worked on
+// a Regular Holiday, 130% total when worked on a Special (Non-working) one —
+// both adjustable in Settings (state.holidaySettings.rh / .sh).
+// Piece-rate crew have no fixed daily rate, so Norman set a separate "Basic
+// Rate" per staff (Staff & Rates, or editable right in the Payroll tab) just
+// to be the base for this premium — their actual piece-rate output is paid
+// as usual, on top of this.
+// Extra holiday pay (₱) for one staff on one date. 0 if that date isn't
+// marked a holiday, or if the staff has no Basic Rate set.
+function staffHolidayPay(sid, dateISO){
+  const type = (state.holidays||{})[dateISO];
+  if(!type) return 0;
+  const staff = state.staff[sid];
+  const basic = Number(staff && staff.basicRate) || 0;
+  if(!basic) return 0;
+  const hs = state.holidaySettings || {rh:2.0, sh:1.3};
+  const day = state.production[dateISO];
+  const worked = !!(day && dailyIncomeForStaff(day, sid) > 0);
+  if(type === 'RH') return worked ? basic*((Number(hs.rh)||2.0)-1) : basic*1.0;
+  if(type === 'SH') return worked ? basic*((Number(hs.sh)||1.3)-1) : basic*1.0;
+  return 0;
+}
+function staffHolidayPayInCutoff(sid, ck){
+  return cutoffDatesForKey(ck).reduce((sum,d)=> sum + staffHolidayPay(sid, d), 0);
+}
+
 function computePayslip(sid, ck, sss, phil, pagibig){
   const s = state.staff[sid];
   const {total, byProduct} = staffCutoffProduction(sid, ck);
   const side = (state.sideJobs[ck]||{})[sid] || 0;
-  const gross = total + side;
+  const holidayPay = staffHolidayPayInCutoff(sid, ck);
+  const gross = total + side + holidayPay;
 
   const dates = new Set(cutoffDatesForKey(ck));
   const entries = (state.ledger[sid]||[]).filter(e=>dates.has(e.date));
@@ -2061,14 +2095,14 @@ function computePayslip(sid, ck, sss, phil, pagibig){
     {label:'Cash advance payment', pay:payByType.ca+autoByType.ca, bal:balByType.ca}
   ].filter(r=>r.pay>0.004 || r.bal>0.004);
 
-  return {s, total, byProduct, side, gross, sss, phil, pagibig, caTotal, cashfund,
+  return {s, total, byProduct, side, holidayPay, gross, sss, phil, pagibig, caTotal, cashfund,
           payByType, balByType, deductionRows, totalDeduction, net, currentBalance};
 }
 
 // Builds the same email text the single "Email payslip" button sends, from a
 // computePayslip() result — so Email All can never drift from it.
 function buildPayslipEmailLines(ck, d){
-  const {s, byProduct, side, gross, sss, phil, pagibig, caTotal, deductionRows,
+  const {s, byProduct, side, holidayPay, gross, sss, phil, pagibig, caTotal, deductionRows,
          payByType, cashfund, totalDeduction, net, currentBalance} = d;
   const lines = [];
   lines.push(`CHOWTIME PRODUCTION — PAYSLIP`);
@@ -2085,6 +2119,7 @@ function buildPayslipEmailLines(ck, d){
     if(qty>0) lines.push(`  ${p.label}: ${fmt(qty)} x ₱${fmt(rate)} = ₱${fmt(qty*rate)}`);
   });
   if(side>0) lines.push(`  Side job / income share: ₱${fmt(side)}`);
+  if(holidayPay>0) lines.push(`  Holiday Pay: ₱${fmt(holidayPay)}`);
   lines.push(`  Gross Salary: ₱${fmt(gross)}`);
   lines.push('');
   lines.push('DEDUCTIONS');
@@ -2233,11 +2268,11 @@ function renderProdPayroll(main){
     <div id="ppReleaseBanner"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Staff</th><th>Days</th><th>Gross</th><th>Deductions</th><th>Net Pay</th><th>Status</th><th>QR</th></tr></thead>
+        <thead><tr><th>Staff</th><th>Basic Rate</th><th>Days</th><th>Gross</th><th>Deductions</th><th>Net Pay</th><th>Status</th><th>QR</th></tr></thead>
         <tbody id="ppBody"></tbody>
       </table>
     </div>
-    <div class="msg info" style="margin-top:10px;">Deductions here = ledger-based loan/fine/CA payments + cash fund payouts only. SSS/PhilHealth/Pag-IBIG are not entered in this bulk view — use Payslip for a staff member that needs those.</div>
+    <div class="msg info" style="margin-top:10px;">Gross = piece-rate output + side job / income share + Holiday Pay (kung may Holiday Calendar mark at Basic Rate naka-set sa staff). Deductions = ledger-based loan/fine/CA payments + cash fund payouts only. SSS/PhilHealth/Pag-IBIG are not entered in this bulk view — use Payslip for a staff member that needs those.</div>
   </div>`;
 
   const csel = document.getElementById('ppCutoff');
@@ -2246,8 +2281,11 @@ function renderProdPayroll(main){
     const rows = prodPayrollRows(ck);
     document.getElementById('ppBody').innerHTML = rows.map(r=>{
       const status = (state.prodPaidStatus[ck] && state.prodPaidStatus[ck][r.id]) || 'unpaid';
+      const basic = (state.staff[r.id]&&state.staff[r.id].basicRate) || 0;
       return `
-      <tr><td><strong>${r.name}</strong></td><td>${r.days}</td>
+      <tr><td><strong>${r.name}</strong></td>
+        <td>₱<input type="number" class="ppBasicRate" data-id="${r.id}" value="${basic||''}" placeholder="0" step="any" min="0" style="width:80px;padding:4px 6px;"></td>
+        <td>${r.days}</td>
         <td style="color:var(--good);font-weight:600;">₱${fmt(r.gross)}</td>
         <td>₱${fmt(r.totalDeduction)}</td>
         <td style="font-weight:700;color:var(--maroon);">₱${fmt(r.net)}</td>
@@ -2260,7 +2298,16 @@ function renderProdPayroll(main){
         </td>
         <td><button type="button" class="btn ghost sm" onclick="showStaffQR('${r.id}')">📱 Show</button></td>
       </tr>`;
-    }).join('') || `<tr><td colspan="7" class="empty">No staff.</td></tr>`;
+    }).join('') || `<tr><td colspan="8" class="empty">No staff.</td></tr>`;
+    document.querySelectorAll('.ppBasicRate').forEach(inp=>{
+      inp.onchange = ()=>{
+        const sid = inp.dataset.id;
+        if(!state.staff[sid]) return;
+        state.staff[sid].basicRate = Number(inp.value)||0;
+        saveState('staff', state.staff);
+        refresh(); // basic rate feeds into Holiday Pay, which changes Gross/Net
+      };
+    });
     const banner = document.getElementById('ppReleaseBanner');
     const rel = state.prodPayrollLog[ck];
     if(rel){
@@ -2400,7 +2447,7 @@ function renderPayslip(main){
     const phil = Number(document.getElementById('psPhil').value)||0;
     const pagibig = Number(document.getElementById('psPagibig').value)||0;
     const d = computePayslip(sid, ck, sss, phil, pagibig);
-    const {total, byProduct, side, gross, caTotal, cashfund, currentBalance,
+    const {total, byProduct, side, holidayPay, gross, caTotal, cashfund, currentBalance,
            payByType, balByType, deductionRows, totalDeduction, net} = d;
 
     document.getElementById('payslipOut').innerHTML = `
@@ -2421,6 +2468,7 @@ function renderPayslip(main){
             return `<tr><td>${p.label}</td><td>${fmt(qty)}</td><td>₱${fmt(rate)}</td><td>₱${fmt(qty*rate)}</td></tr>`;
           }).join('')}
           ${side>0?`<tr><td colspan="3">Side job / income share</td><td>₱${fmt(side)}</td></tr>`:''}
+          ${holidayPay>0?`<tr><td colspan="3">Holiday Pay</td><td>₱${fmt(holidayPay)}</td></tr>`:''}
           <tr class="total-row"><td colspan="3">Gross Salary</td><td>₱${fmt(gross)}</td></tr>
         </table>
         <h4 style="color:var(--maroon);margin:12px 0 4px">Deductions</h4>
@@ -2665,6 +2713,36 @@ function renderSettings(main){
     <div class="foot-actions"><button class="btn gold" id="savePosMapBtn">Save links</button></div>
   </div>
   <div class="card">
+    <h2>🎉 Holiday Calendar</h2>
+    <div class="msg info">I-mark dito ang mga Regular at Special Holiday. Kapag may laman (production) ang isang staff nung araw na holiday, dadagdagan ang kanilang Holiday Pay base sa <b>Basic Rate</b> nila (nasa Staff &amp; Rates, o sa Payroll tab): Regular Holiday = extra % on top ng kinita nila; Special Holiday = mas maliit na extra %. Kung walang laman nung araw na 'yon, babayaran pa rin sila ng 1 Basic Rate. Walang Basic Rate na naka-set = walang Holiday Pay para sa staff na 'yon.</div>
+    <div class="row" style="align-items:flex-end;margin-bottom:10px;">
+      <div><label>Regular Holiday — total % kung may laman</label>
+        <input type="number" id="holRhPct" step="1" min="100" style="width:110px" value="${Math.round((Number((state.holidaySettings||{}).rh)||2.0)*100)}">%</div>
+      <div><label>Special Holiday — total % kung may laman</label>
+        <input type="number" id="holShPct" step="1" min="100" style="width:110px" value="${Math.round((Number((state.holidaySettings||{}).sh)||1.3)*100)}">%</div>
+      <button class="btn ghost" id="saveHolPctBtn">Save %</button>
+    </div>
+    <div class="row" style="align-items:flex-end;">
+      <div><label>Date</label><input type="date" id="holDate"></div>
+      <div><label>Type</label>
+        <select id="holType">
+          <option value="RH">Regular Holiday</option>
+          <option value="SH">Special Holiday</option>
+        </select>
+      </div>
+      <button class="btn gold" id="addHolBtn">Add</button>
+    </div>
+    <div class="table-wrap" style="margin-top:10px"><table>
+      <thead><tr><th>Date</th><th>Type</th><th></th></tr></thead>
+      <tbody>
+      ${Object.keys(state.holidays||{}).sort().map(d=>`
+        <tr><td>${d}</td><td>${state.holidays[d]==='RH'?'Regular Holiday':'Special Holiday'}</td>
+          <td><span class="tag-rm delHol" data-date="${d}" style="cursor:pointer;color:var(--maroon)">✕ remove</span></td></tr>
+      `).join('') || '<tr><td colspan="3" class="empty">Wala pang na-mark na holiday.</td></tr>'}
+      </tbody>
+    </table></div>
+  </div>
+  <div class="card">
     <h2>Accounts and access</h2>
     <div class="msg info">Everyone now uses the <b>same link</b>. What each person sees is decided by the account they sign in with, not by the address they open.
       <br><br><b>Owner</b> — every tab.
@@ -2727,6 +2805,32 @@ function renderSettings(main){
   };
   document.getElementById('exportCsvBtn').onclick = exportCsv;
   document.getElementById('exportJsonBtn').onclick = exportJson;
+
+  document.getElementById('saveHolPctBtn').onclick = ()=>{
+    const rh = Number(document.getElementById('holRhPct').value);
+    const sh = Number(document.getElementById('holShPct').value);
+    if(!(rh>=100) || !(sh>=100)){ alert('Dapat 100 pataas ang % (100% = walang extra).'); return; }
+    state.holidaySettings = {rh: rh/100, sh: sh/100};
+    saveState('holidaySettings', state.holidaySettings);
+    alert('Na-save: Regular Holiday = '+rh+'%, Special Holiday = '+sh+'%.');
+  };
+  document.getElementById('addHolBtn').onclick = ()=>{
+    const d = document.getElementById('holDate').value;
+    const t = document.getElementById('holType').value;
+    if(!d){ alert('Pumili muna ng date.'); return; }
+    state.holidays[d] = t;
+    saveState('holidays', state.holidays);
+    render();
+  };
+  document.querySelectorAll('.delHol').forEach(el=>{
+    el.onclick = ()=>{
+      const d = el.dataset.date;
+      if(!confirm('Alisin ang holiday mark para sa '+d+'?')) return;
+      delete state.holidays[d];
+      saveState('holidays', state.holidays);
+      render();
+    };
+  });
 }
 
 function exportCsv(){
