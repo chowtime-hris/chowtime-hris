@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261210-124200 -->
+<!-- BUILD:20261210-132500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -9406,7 +9406,21 @@ function renderDRDoc(po,cs,brs){
   }catch(e){}
 })();
 
-const BUILD = "20261130-160600";
+// Read straight from this document's own <!-- BUILD:... --> comment (in
+// <head>, line ~14) instead of a hardcoded string. A hardcoded copy here
+// had drifted out of sync with that comment for months — every ship bumped
+// the comment but never this line, so BUILD never actually changed, which
+// broke both the self-update banner below (always "new version available,"
+// even right after reloading, since the freshly-fetched copy also carried
+// this same frozen value) AND the cross-branch forced-update check further
+// down (latestBuild could never advance past this constant, so a branch on
+// a genuinely older file was never actually blocked). Deriving it from the
+// live DOM means the two can never drift apart again — there's only one
+// place left to bump on a ship: the HTML comment itself.
+const BUILD = (function(){
+  const m=/BUILD:([0-9-]{15})/.exec(document.head.innerHTML);
+  return m?m[1]:"20261130-160600";
+})();
 
 // PO docIds currently mid-delete (restore-stock-then-delete flow). A second
 // tap on the same 🗑 Delete button — e.g. an impatient re-tap because there's
