@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261130-160600 -->
+<!-- BUILD:20261210-124200 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -15511,6 +15511,9 @@ function App(){
   // branch, every time. Kept behind a button: on Blaze that is eight reads of
   // a whole inventory, and nobody wants to pay for it on every page open.
   const [plStock,setPlStock]=useState(null); // {key,loading,by:{bid:{cogs,value}},err}
+  // Finalized (locked) months — monthKey -> "loading" | null (checked, not
+  // finalized) | {branches,totals,finalizedBy,finalizedAt} (locked).
+  const [plFinalized,setPlFinalized]=useState({});
   const [plLogs,setPlLogs]=useState([]);                 // deducts with FIFO cost
   const [stockSnaps,setStockSnaps]=useState([]);         // dated stock readings
   // The inventory of the branch being LOOKED AT.
@@ -17473,6 +17476,34 @@ function App(){
       }catch(e){
         if(dead)return;
         setPlWide({key:key,loading:false,err:String((e&&e.message)||e)});
+      }
+    })();
+    return ()=>{dead=true;};
+  },[user,page,plRange,plFrom,plTo]);
+
+  // ── CHAIN-WIDE P&L: FINALIZED (LOCKED) MONTH ─────────────
+  // Checks whether the month currently being viewed has been Finalized
+  // (see finalizeMonth/unfinalizeMonth below, in the table itself) — if so,
+  // the table reads those frozen figures instead of recomputing live.
+  useEffect(()=>{
+    if(!user)return;
+    if(page!=="branch_pl")return;
+    if(!(user.role==="owner"||user.role==="commissary")){ return; }
+    const R=rangeFor(plRange,plFrom,plTo);
+    const mk=monthKey(R.from);
+    const isCleanMonth=R.from===(mk+"-01")&&R.to===lastDayOf(mk)&&monthKey(R.to)===mk;
+    if(!isCleanMonth)return;
+    if(plFinalized[mk]!==undefined)return;
+    let dead=false;
+    setPlFinalized(prev=>Object.assign({},prev,{[mk]:"loading"}));
+    (async()=>{
+      try{
+        const ds=await getDoc(doc(db,"pl_finalized",mk));
+        if(dead)return;
+        setPlFinalized(prev=>Object.assign({},prev,{[mk]:ds.exists()?ds.data():null}));
+      }catch(e){
+        if(dead)return;
+        setPlFinalized(prev=>Object.assign({},prev,{[mk]:null}));
       }
     })();
     return ()=>{dead=true;};
@@ -19452,7 +19483,14 @@ function App(){
                 const bSales=bOrders.reduce(function(s,o){return s+(o.total||0);},0);
                 const bTx=bOrders.length;
                 const bAvg=bTx?bSales/bTx:0;
-                return {b:b,sales:bSales,tx:bTx,avg:bAvg};
+                // Meals/items actually sold — a receipt can hold several, so
+                // this is never the same number as "orders" (one per resibo).
+                const bMeals=bOrders.reduce(function(s,o){
+                  return s+((o.items||[]).reduce(function(x,i){
+                    return x+(Number(i.qty)||0);
+                  },0));
+                },0);
+                return {b:b,sales:bSales,tx:bTx,avg:bAvg,meals:bMeals};
               }).sort(function(x,y){return y.sales-x.sales;}).map(function(row){
                 const b=row.b, bSales=row.sales;
                 // Today specifically — always inside the live window, so this
@@ -19484,6 +19522,7 @@ function App(){
                         "₱"+peso(bSales)),
                       h("div",{style:{fontSize:12,color:C.muted}},
                         row.tx+" orders"
+                        +(row.tx?" · "+row.meals+" meals":"")
                         +(row.tx?" · ₱"+peso(row.avg)+" avg":"")
                         +(bPending>0?" · ⚠️"+bPending+" pending":""))
                     ),
@@ -24337,7 +24376,7 @@ function App(){
           };
 
           const plIncluded=function(bid){ return plBranchSel[bid]!==false; };
-          const wideRows=(!wideOK)?[]:(branches||[]).filter(function(b){
+          let wideRows=(!wideOK)?[]:(branches||[]).filter(function(b){
             return plIncluded(b.id);
           }).map(function(b){
             const bid=b.id;
@@ -24471,7 +24510,7 @@ function App(){
           const _orphanTotal=Math.round(_orphans
             .reduce(function(a,o){return a+(Number(o.total)||0);},0)*100)/100;
 
-          const wTot=wideRows.reduce(function(a,r){
+          let wTot=wideRows.reduce(function(a,r){
             a.sales+=r.sales; a.exp+=r.exp; a.vat+=r.vat||0;
             a.expDaily+=r.expDaily||0; a.expFixed+=r.expFixed||0;
             a.po+=r.po; a.commi+=r.commi||0; a.txns+=r.txns;
@@ -24487,6 +24526,96 @@ function App(){
              cogs:0,grossProfit:0,net:0,value:0,openValue:0,closeValue:0,
              anyCogs:false,anyValue:false,anyOpen:false,anyClose:false,
              netIncomplete:false});
+
+          // ── FINALIZE / LOCK A MONTH ───────────────────────────
+          // A range that reaches into "today" always re-reads LIVE inventory
+          // at the exact instant the report is opened (see isCurrentPeriod
+          // in loadPlStock) — so the same month can show a different number
+          // depending on the moment someone happens to load it, even before
+          // a branch has opened for the day. The only real fix is to freeze
+          // a month's figures once it's truly done, so reopening it later —
+          // any later — always shows the same, true answer. Only a clean,
+          // already-ended calendar month can be locked; a partial range or
+          // the still-running month has nothing finished to freeze.
+          const _mk=monthKey(R.from);
+          const _isCleanMonth=R.from===(_mk+"-01")&&R.to===lastDayOf(_mk)&&monthKey(R.to)===_mk;
+          const _isPastMonth=R.to<localDate();
+          const _finRaw=plFinalized[_mk];
+          const _finDoc=(_isCleanMonth&&_finRaw&&_finRaw!=="loading")?_finRaw:null;
+          // Treat "not checked yet" the same as "loading" so the Finalize
+          // button never shows before we actually know whether this month
+          // is already locked.
+          const _finLoading=_isCleanMonth&&(_finRaw==="loading"||_finRaw===undefined);
+          if(_finDoc){
+            // Locked — serve the frozen figures instead of the live ones
+            // computed above, still respecting which branches are checked.
+            wideRows=(branches||[]).filter(function(b){
+              return plIncluded(b.id)&&_finDoc.branches&&_finDoc.branches[b.id];
+            }).map(function(b){
+              return Object.assign({},_finDoc.branches[b.id],{b:b});
+            }).sort(function(x,y){return y.sales-x.sales;});
+            wTot=wideRows.reduce(function(a,r){
+              a.sales+=r.sales; a.exp+=r.exp; a.vat+=r.vat||0;
+              a.expDaily+=r.expDaily||0; a.expFixed+=r.expFixed||0;
+              a.po+=r.po; a.commi+=r.commi||0; a.txns+=r.txns;
+              if(r.cogs!=null){
+                a.cogs+=r.cogs; a.grossProfit+=r.grossProfit; a.anyCogs=true;
+              }
+              if(r.openValue!=null){a.openValue+=r.openValue; a.anyOpen=true;}
+              if(r.closeValue!=null){a.closeValue+=r.closeValue; a.anyClose=true;}
+              if(r.value!=null){a.value+=r.value; a.anyValue=true;}
+              if(r.net!=null)a.net+=r.net; else a.netIncomplete=true;
+              return a;
+            },{sales:0,exp:0,vat:0,expDaily:0,expFixed:0,po:0,commi:0,txns:0,
+               cogs:0,grossProfit:0,net:0,value:0,openValue:0,closeValue:0,
+               anyCogs:false,anyValue:false,anyOpen:false,anyClose:false,
+               netIncomplete:false});
+          }
+          const finalizeMonth=async()=>{
+            if(!_isCleanMonth||!_isPastMonth)return;
+            if(wideRows.length===0){ alert("Walang laman na branch para i-finalize."); return; }
+            if(!confirm("I-finalize ang "+monthLabel(_mk)+"?\n\n"+wideRows.length
+              +" branch(es), ₱"+peso(wTot.net)+" total net income.\n\nMagiging "
+              +"permanente ang mga figures na ito — hindi na ito magbabago kahit "
+              +"may ibang ma-fix pa sa ibang bahagi ng system. Puwede mo pa ring "
+              +"i-un-finalize kung kakailanganin."))return;
+            const frozenBranches={};
+            wideRows.forEach(function(r){
+              const row=Object.assign({},r); delete row.b;
+              frozenBranches[r.b.id]=row;
+            });
+            const frozenTotals=Object.assign({},wTot);
+            delete frozenTotals.anyCogs; delete frozenTotals.anyValue;
+            delete frozenTotals.anyOpen; delete frozenTotals.anyClose;
+            delete frozenTotals.netIncomplete;
+            try{
+              await setDoc(doc(db,"pl_finalized",_mk),{
+                month:_mk,finalizedAt:serverTimestamp(),
+                finalizedBy:(user.name||user.email||"owner"),
+                branches:frozenBranches,totals:frozenTotals
+              });
+              setPlFinalized(function(prev){
+                const next=Object.assign({},prev);
+                next[_mk]={month:_mk,finalizedBy:(user.name||user.email||"owner"),
+                  branches:frozenBranches,totals:frozenTotals,
+                  finalizedAt:{seconds:Math.floor(Date.now()/1000)}};
+                return next;
+              });
+              alert("Na-finalize ang "+monthLabel(_mk)+".");
+            }catch(e){ alert("Hindi na-save: "+((e&&e.message)||e)); }
+          };
+          const unfinalizeMonth=async()=>{
+            if(!_finDoc)return;
+            if(!confirm("Alisin ang finalize lock para sa "+monthLabel(_mk)
+              +"? Babalik ito sa live (puwedeng magbago) na figures."))return;
+            try{
+              await deleteDoc(doc(db,"pl_finalized",_mk));
+              setPlFinalized(function(prev){
+                const next=Object.assign({},prev); next[_mk]=null; return next;
+              });
+            }catch(e){ alert("Hindi na-alis: "+((e&&e.message)||e)); }
+          };
+
           // A total is only trustworthy once every row has it — one branch
           // still missing cost of goods would otherwise understate the sum
           // and look like a real (lower) figure instead of a partial one.
@@ -24553,7 +24682,32 @@ function App(){
                 (_sKey&&_sKey.loading)?"Reading…"
                   :(_sKey?"↻ Refresh stock value"
                     :(manualSrc?"📦 Load stock value"
-                              :"📦 Load cost of goods & stock value")))),
+                              :"📦 Load cost of goods & stock value"))),
+              user.role==="owner"&&_isCleanMonth&&_isPastMonth&&!_finDoc
+                &&h("button",{
+                  onClick:finalizeMonth,
+                  disabled:_finLoading,
+                  style:{padding:"7px 13px",borderRadius:8,fontSize:12,
+                    fontWeight:700,cursor:_finLoading?"wait":"pointer",
+                    border:"1px solid #2E7D32",background:"#2E7D32",
+                    color:"#fff"}},
+                  _finLoading?"Checking…":"🔒 Finalize "+monthLabel(_mk)),
+              user.role==="owner"&&_finDoc&&h("button",{
+                onClick:unfinalizeMonth,
+                style:{padding:"7px 13px",borderRadius:8,fontSize:11,
+                  fontWeight:600,cursor:"pointer",
+                  border:"1px solid "+C.border,background:"#fff",
+                  color:C.muted}},
+                "🔓 Un-finalize")),
+            _finDoc&&h("div",{style:{padding:"9px 14px",background:"#E4F3E8",
+              borderBottom:"1px solid "+C.border,fontSize:12,color:"#1B5E20",
+              fontWeight:600}},
+              "🔒 "+monthLabel(_mk)+" is finalized"
+              +(_finDoc.finalizedBy?" by "+_finDoc.finalizedBy:"")
+              +((_finDoc.finalizedAt&&_finDoc.finalizedAt.seconds)
+                ?(" on "+new Date(_finDoc.finalizedAt.seconds*1000)
+                    .toLocaleString("en-PH")):"")
+              +". These figures are locked and will not change."),
             plPicker&&h("div",{style:{padding:"11px 14px",
               borderBottom:"1px solid "+C.border,background:"#F3E9F7"}},
               h("div",{style:{fontSize:12,fontWeight:800,color:C.primary,
