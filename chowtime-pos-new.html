@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261210-132500 -->
+<!-- BUILD:20261213-114000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -17626,21 +17626,26 @@ function App(){
             snapRows.push({date:day,value:Number(v.value)||0});
           });
           let openSnap=snapshotOn(snapRows,dayBefore(R.from));
+          let openIsZero=false;
           if(!openSnap&&snapRows.length){
             // No snapshot as of the day before this period — not a gap,
             // the branch simply didn't exist yet that far back (a grand
             // opening mid-period, e.g. Nov 12 inside a Nov 1-30 report).
-            // There was no stock to read on a date before the branch had
-            // any, so fall back to its very FIRST snapshot — the stock it
-            // actually opened with — rather than show a blank dash.
+            // The true opening balance for a branch with no prior stock
+            // is zero — NOT its first snapshot, which is the stock right
+            // after its first commissary delivery. That delivery already
+            // falls inside this same period and is already counted once
+            // in Purchased; reusing its value as Opening Stock would
+            // count it a second time and overstate Cost of Goods for a
+            // brand-new branch's opening month.
             const earliest=snapRows.reduce(function(a,b){
               return (!a||b.date<a.date)?b:a;
             },null);
-            if(earliest&&earliest.date<=R.to) openSnap=earliest;
+            if(earliest&&earliest.date<=R.to) openIsZero=true;
           }
           const closeSnap=snapshotOn(snapRows,R.to);
-          out.openValue=openSnap?openSnap.value:null;
-          out.openDate=openSnap?openSnap.date:null;
+          out.openValue=openSnap?openSnap.value:(openIsZero?0:null);
+          out.openDate=openSnap?openSnap.date:(openIsZero?dayBefore(R.from):null);
           // "Today" is the live reading just taken above; a finished period
           // uses whatever was captured by its last day and nothing later.
           const isCurrentPeriod=(R.to>=localDate());
