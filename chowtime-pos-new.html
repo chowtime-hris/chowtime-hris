@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261216-180000 -->
+<!-- BUILD:20261216-183000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -3510,7 +3510,13 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
       }catch(e2){ console.warn("cash_count_log failed:",e2); }
       setSaved(true);
       if(amending){ setAmending(false); setCountLocked(false); setAmendReason(""); }
-      showT(amending?"Amendment saved ✓":(isClosing?"Closing count saved! ₱"+peso(closingBalance)+" carried over ✓":"Cash count saved ✓"));
+      // Closing the drawer (here) and closing the day's Z-Reading are two
+      // separate steps — crew who only do this one never show up in Reports
+      // or P&L, because that's built from the Z-Reading's "Close Day", not
+      // from this save. Said plainly, right when it matters most.
+      showT(amending?"Amendment saved ✓"
+        :(isClosing?"Saved! ₱"+peso(closingBalance)+" carried over. Ngayon, pumunta sa Z-Reading at i-click ang 'Close Day' para makumpleto ✓"
+          :"Cash count saved ✓"),isClosing?"warn":"ok");
     }catch(e){showT("Save failed","err");console.error(e);}
   };
 
@@ -19492,7 +19498,39 @@ function App(){
             return (zY&&zY.countedCash===undefined) ? {branch:b} : null;
           }).filter(Boolean);
 
+          // The opposite gap: the drawer WAS counted (cash_counts exists,
+          // isClosing) but nobody ever opened Z-Reading to press Close Day,
+          // so no daily_sales row exists at all — not even an auto-closed
+          // one. This is the one that leaves Reports/P&L looking empty even
+          // though the branch did its closing work.
+          const notZClosedAlerts=branches.map(b=>{
+            const openDays=daysBefore(localDate(),5)
+              .filter(d=>(cashCounts||[]).some(c=>c.branch===b.id&&c.date===d&&c.isClosing)
+                      &&!(zHistAll||[]).some(r=>r.branch===b.id&&r.date===d));
+            return openDays.length ? {branch:b,days:openDays} : null;
+          }).filter(Boolean);
+
           return h("div",null,
+
+          notZClosedAlerts.length>0&&h("div",{
+            style:{background:"#FFF3CD",border:"1px solid #FFE69C",
+              borderRadius:10,padding:"11px 14px",marginBottom:12}},
+            h("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:6}},
+              h("span",{style:{fontSize:16}},"📋"),
+              h("div",{style:{fontSize:13,fontWeight:800,color:"#7a5500"}},
+                notZClosedAlerts.length+" branch"+(notZClosedAlerts.length>1?"es":"")
+                  +" na-save ang drawer pero hindi na-close ang Z-Reading")),
+            h("div",{style:{fontSize:12,color:"#7a5500",marginBottom:4}},
+              "Nag-Close Store sila sa Cash Count, pero walang nag-Close Day sa Z-Reading — kaya wala pa silang lalabas sa Reports o Branch P&L."),
+            notZClosedAlerts.map(a=>h("div",{key:a.branch.id,
+              style:{fontSize:13,fontWeight:700,color:"#7a5500",
+                padding:"4px 0",borderTop:"1px solid #FFE69C"}},
+              a.branch.full+" — "+a.days.slice().reverse().join(", "))),
+            h("button",{onClick:()=>setPage("z_reading"),
+              style:{marginTop:8,padding:"7px 13px",borderRadius:8,
+                border:"1px solid #FFE69C",background:"#fff",color:"#7a5500",
+                fontWeight:700,fontSize:12,cursor:"pointer"}},
+              "Pumunta sa Z-Reading →")),
 
           cashVarianceAlerts.length>0&&h("div",{
             style:{background:"#FFEBEE",border:"1px solid #FFCDD2",
@@ -25791,6 +25829,32 @@ function App(){
 
         // ══ BRANCH DASH ══
         page==="branch_dash"&&h("div",null,
+
+          // Closing the drawer (Cash Count → Close Store) and closing the
+          // day (Z-Reading → Close Day) are two separate steps. A branch that
+          // only ever does the first never shows up in Reports or Branch
+          // P&L — that's built from Close Day, not from the cash count save.
+          // Checked against zHist (what Close Day actually produced), not
+          // just reminding blindly every day.
+          (function(){
+            const openDays=daysBefore(localDate(),5)
+              .filter(d=>(cashCounts||[]).some(c=>c.branch===branchId&&c.date===d&&c.isClosing)
+                      &&!(zHist||[]).some(r=>r.date===d));
+            if(!openDays.length) return null;
+            return h("div",{style:{background:"#FFF3CD",border:"1px solid #FFE69C",
+              borderRadius:12,padding:"12px 15px",marginBottom:12,
+              display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}},
+              h("div",null,
+                h("div",{style:{fontWeight:800,fontSize:14,color:"#7a5500"}},
+                  "📋 May na-save na drawer pero hindi pa na-close ang Z-Reading"),
+                h("div",{style:{fontSize:13,color:"#7a5500",marginTop:2}},
+                  openDays.slice().reverse().join(", ")+" — hindi pa makikita sa Reports/P&L hangga't hindi pinipindot ang Close Day.")),
+              h("button",{onClick:()=>setPage("z_reading"),
+                style:{padding:"9px 14px",background:"#7a5500",border:"none",borderRadius:8,
+                  color:"#fff",fontSize:13,fontWeight:700,cursor:"pointer",flexShrink:0}},
+                "Pumunta sa Z-Reading →")
+            );
+          })(),
 
           // Month so far. A P&L only read at the end of the month is a
           // post-mortem; seeing the direction daily is what lets anyone change
