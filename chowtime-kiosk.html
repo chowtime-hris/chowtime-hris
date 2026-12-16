@@ -134,6 +134,25 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
 .setup-banner{background:rgba(232,70,10,.13);border:1px solid rgba(232,70,10,.28);border-radius:var(--radius);padding:13px 15px;font-size:13px;display:none;line-height:1.5;}
 .setup-banner a{color:#BF360C;font-weight:600;}
 .connected-banner{background:rgba(45,125,58,.13);border:1px solid rgba(45,125,58,.3);border-radius:10px;padding:10px 14px;font-size:12px;color:#2E7D32;display:none;}
+/* shift self-service — schedule view + switch request, inline in the kiosk */
+.ss-card{background:#FAFAFA;border:1px solid #DDDDDD;border-radius:var(--radius);padding:13px;}
+.ss-row{display:flex;justify-content:space-between;align-items:center;padding:8px 2px;border-bottom:1px solid #EFEFEF;font-size:13px;}
+.ss-row:last-child{border-bottom:none;}
+.ss-row.today{background:rgba(106,27,154,.07);border-radius:8px;padding-left:7px;padding-right:7px;}
+.ss-dow{color:#5A5A5A;font-size:11px;margin-right:5px;}
+.ss-shift{font-weight:700;text-align:right;}
+.ss-week-hdr{font-size:10px;font-weight:800;color:#5A5A5A;text-transform:uppercase;letter-spacing:.5px;margin:10px 0 2px;}
+.ss-week-hdr:first-child{margin-top:0;}
+.ss-toggle-btn{display:block;width:100%;text-align:center;margin-top:10px;padding:12px;border-radius:10px;border:1px solid rgba(106,27,154,.3);background:rgba(106,27,154,.08);color:#6A1B9A;font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;}
+.ss-form label{display:block;font-size:11px;font-weight:700;color:#5A5A5A;text-transform:uppercase;letter-spacing:.4px;margin:12px 0 5px;}
+.ss-form input[type="date"],.ss-form input[type="text"],.ss-form select{width:100%;background:#FFFFFF;border:1px solid #DDDDDD;color:#111111;padding:11px 12px;border-radius:9px;font-size:14px;font-family:inherit;outline:none;box-sizing:border-box;}
+.ss-form input:focus,.ss-form select:focus{border-color:var(--brand);}
+.ss-readonly{background:#FFFFFF;border:1px solid #DDDDDD;border-radius:9px;padding:11px 12px;font-size:13px;color:#5A5A5A;}
+.ss-urgent{font-size:12px;color:#7a5500;background:#FFF3CD;padding:7px 10px;border-radius:8px;margin-top:6px;}
+.ss-submit-btn{margin-top:12px;width:100%;padding:13px;border-radius:10px;border:none;background:#6A1B9A;color:#fff;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;}
+.ss-submit-btn:disabled{opacity:.45;}
+.ss-msg{margin-top:8px;font-size:12px;text-align:center;}
+.ss-pill{font-size:10px;font-weight:700;padding:2px 8px;border-radius:9px;}
 .admin-link{margin-top:auto;padding:14px;text-align:center;}
 .admin-link a{color:#5A5A5A;font-size:11px;text-decoration:none;margin:0 8px;}
 .admin-link a:hover{color:#5A5A5A;}
@@ -141,7 +160,7 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
 /* face loading */
 .model-loading{background:rgba(26,111,168,.1);border:1px solid rgba(26,111,168,.25);border-radius:10px;padding:10px 14px;font-size:12px;color:#6A1B9A;display:none;}
 </style>
-<!-- BUILD:20260916-092000 -->
+<!-- BUILD:20261216-140000 -->
 </head>
 <body>
 
@@ -297,6 +316,33 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
       border-top:1px dashed #ddd;font-size:10px;color:#999;
       line-height:1.5;font-family:ui-monospace,monospace;
       word-break:break-all;">checking…</div>
+  </div>
+
+  <!-- Shift self-service — schedule view + switch request, built straight into
+       the kiosk (not a separate page) so it follows whoever is already
+       selected in "Select Your Name" above, same no-login approach as the
+       rest of this kiosk. Shown/refreshed from onEmployeeSelect(). -->
+  <div class="ss-card" id="shift-ss-card" style="display:none;">
+    <div class="log-hdr">📅 Schedule Mo — Ngayong Linggo &amp; Susunod</div>
+    <div id="ss-schedule-list"></div>
+    <button type="button" class="ss-toggle-btn" id="ss-toggle-btn" onclick="ssToggleForm()">🔁 Request Shift Switch</button>
+    <div class="ss-form" id="ss-form" style="display:none;">
+      <label>Petsa na gusto mong baguhin</label>
+      <input type="date" id="ss-date">
+      <div id="ss-urgent-note"></div>
+      <label>Current na shift mo nung araw na 'yon</label>
+      <div class="ss-readonly" id="ss-current">— pumili muna ng petsa —</div>
+      <label>Hiling na shift</label>
+      <select id="ss-requested"><option value="">— pumili —</option></select>
+      <label>Dahilan / Note (optional)</label>
+      <input type="text" id="ss-note" placeholder="hal. palit kay Rachel, personal matter">
+      <button type="button" class="ss-submit-btn" id="ss-submit-btn" onclick="ssSubmitRequest()">📨 Ipadala ang Request</button>
+      <div class="ss-msg" id="ss-form-msg"></div>
+    </div>
+    <div id="ss-myreq-wrap" style="display:none;">
+      <div class="log-hdr" style="margin-top:14px;">Mga Request Mo</div>
+      <div id="ss-myreq-list"></div>
+    </div>
   </div>
 
   <!-- Loading screen while Firebase connects -->
@@ -671,6 +717,8 @@ function onEmployeeSelect(){
   const regBox=document.getElementById('face-reg-box');
   const actionBtns=document.getElementById('action-buttons');
 
+  ssRenderShiftCard(); // schedule/switch-request card tracks whoever is picked above, no face check needed
+
   if(!empId){
     regBox.style.display='none';
     setActionButtons(false);
@@ -691,6 +739,203 @@ function onEmployeeSelect(){
     showToast('👋 First time? Please register your face.');
   }
 }
+
+// ══════════════════════════════════════════════════════
+//  SHIFT SELF-SERVICE — schedule view + switch request
+//  Tracks whoever is selected in "Select Your Name" above.
+//  Reads/writes the exact same Firebase shapes as the admin
+//  Shift Scheduler in chowtime-payroll.html, so a request made
+//  here shows up there with zero changes needed on that side.
+// ══════════════════════════════════════════════════════
+const ssTodayStr = (() => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })();
+let ssFormOpen = false;
+
+function ssDefs(){ return window.ssShiftDefs || []; }
+function ssShifts(){ return window.ssEmpShifts || {}; }
+function ssReqs(){ return window.ssRequests || {}; }
+
+// Mirrors getEmpShiftForDay() in chowtime-payroll.html exactly, so what's
+// shown here always matches the admin app.
+function ssGetShiftForDay(empId, dow, dateStr){
+  const a = ssShifts()[empId]; if(!a) return null;
+  const defs = ssDefs();
+  const validShift = s => s && s.start && s.end && s.id;
+  if(dateStr && a.dates && a.dates[dateStr] !== undefined){
+    const val = a.dates[dateStr];
+    if(val === 'REST') return 'REST';
+    if(val === '') return null;
+    const found = defs.find(s=>s.id===val);
+    if(validShift(found)) return found;
+  }
+  if(a.restDay!==null && a.restDay!==undefined && +a.restDay===dow) return 'REST';
+  if(a.type==='fixed'){ const found = defs.find(s=>s.id===a.shiftId); return validShift(found) ? found : null; }
+  if(a.type==='rotation'){
+    const dk=['sun','mon','tue','wed','thu','fri','sat'][dow];
+    const found = defs.find(s=>s.id===(a.rotation&&a.rotation[dk]));
+    return validShift(found) ? found : null;
+  }
+  if(a.type==='dayoff') return 'OFF';
+  return null;
+}
+
+function ssToggleForm(){
+  ssFormOpen = !ssFormOpen;
+  const form = document.getElementById('ss-form');
+  const btn = document.getElementById('ss-toggle-btn');
+  form.style.display = ssFormOpen ? 'block' : 'none';
+  btn.textContent = ssFormOpen ? '✕ Isara' : '🔁 Request Shift Switch';
+  if(ssFormOpen) ssRefreshFormFields();
+}
+
+function ssRenderShiftCard(){
+  const empId = document.getElementById('emp-select')?.value;
+  const card = document.getElementById('shift-ss-card');
+  if(!card) return;
+  const emp = (window.employees||[]).find(e=>e.id===empId);
+  if(!emp){ card.style.display='none'; return; }
+  card.style.display='block';
+
+  // 14-day schedule: this week + next week
+  const dowNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const today = new Date(ssTodayStr+'T00:00:00');
+  let html='';
+  for(let i=0;i<14;i++){
+    const d=new Date(today); d.setDate(d.getDate()+i);
+    const dStr=d.toISOString().slice(0,10);
+    if(i===0) html+='<div class="ss-week-hdr">Ngayong Linggo</div>';
+    if(i===7) html+='<div class="ss-week-hdr">Susunod na Linggo</div>';
+    const assigned = ssGetShiftForDay(empId, d.getDay(), dStr);
+    let label='<span style="color:#5A5A5A;">— Off —</span>';
+    if(assigned==='REST') label='😴 Rest Day';
+    else if(assigned && assigned.id) label=`<span style="color:${assigned.color||'inherit'}">${assigned.label||''} ${assigned.name}</span> <span style="color:#5A5A5A;font-weight:400;">(${assigned.start}–${assigned.end})</span>`;
+    html+=`<div class="ss-row${i===0?' today':''}">
+      <div><span class="ss-dow">${dowNames[d.getDay()]}</span>${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}</div>
+      <div class="ss-shift">${label}</div>
+    </div>`;
+  }
+  document.getElementById('ss-schedule-list').innerHTML = html;
+
+  if(ssFormOpen) ssRefreshFormFields();
+  ssRenderMyRequests(empId);
+}
+
+function ssRefreshFormFields(){
+  const empId = document.getElementById('emp-select')?.value;
+  const emp = (window.employees||[]).find(e=>e.id===empId);
+  const dateInp = document.getElementById('ss-date');
+  if(!dateInp.value){ dateInp.value = ssTodayStr; dateInp.min = ssTodayStr; }
+  const dateStr = dateInp.value;
+  const curBox = document.getElementById('ss-current');
+  const reqSel = document.getElementById('ss-requested');
+  const urgentNote = document.getElementById('ss-urgent-note');
+  const submitBtn = document.getElementById('ss-submit-btn');
+
+  if(!emp || !dateStr){
+    curBox.textContent='— pumili muna ng petsa —';
+    reqSel.innerHTML='<option value="">— pumili —</option>';
+    submitBtn.disabled=true;
+    return;
+  }
+  const d=new Date(dateStr+'T00:00:00');
+  const assigned = ssGetShiftForDay(empId, d.getDay(), dateStr);
+  let curLabel='— Off —';
+  if(assigned==='REST') curLabel='😴 Rest Day';
+  else if(assigned && assigned.id) curLabel=(assigned.label||'')+' '+assigned.name+' ('+assigned.start+'–'+assigned.end+')';
+  curBox.textContent = curLabel;
+
+  const empBranch = emp.branch || '';
+  let opts = '<option value="">— pumili —</option><option value="REST">😴 Rest Day</option><option value="">— Off —</option>';
+  ssDefs().filter(sd=>!sd.branch || sd.branch===empBranch).forEach(sd=>{
+    opts += `<option value="${sd.id}">${sd.label||''} ${sd.name} (${sd.start}–${sd.end})</option>`;
+  });
+  reqSel.innerHTML = opts;
+  submitBtn.disabled = false;
+
+  const days = (new Date(dateStr+'T00:00:00') - new Date(ssTodayStr+'T00:00:00')) / 86400000;
+  urgentNote.innerHTML = (days<=2)
+    ? '<div class="ss-urgent">⚠️ Maikli na lang ang paabiso (' + (days<=0?'ngayong araw na':days+' araw na lang') + '). Puwede pa ring i-submit, pero mas mabilis sana kung mas maaga ang request next time.</div>'
+    : '';
+}
+(() => {
+  const dateInp = document.getElementById('ss-date');
+  if(dateInp) dateInp.addEventListener('change', ssRefreshFormFields);
+})();
+
+function ssPillHTML(status){
+  const s = status||'pending';
+  const cls = s==='approved' ? 'l-in' : s==='rejected' ? 'l-out' : 'l-brk';
+  const label = s==='approved'?'Approved':s==='rejected'?'Rejected':'Pending';
+  return `<span class="log-badge ${cls}">${label}</span>`;
+}
+
+function ssRenderMyRequests(empId){
+  const wrap = document.getElementById('ss-myreq-wrap');
+  const list = document.getElementById('ss-myreq-list');
+  const mine = Object.values(ssReqs()).filter(r=>r && r.empId===empId)
+    .sort((a,b)=>(b.requestedAt||'').localeCompare(a.requestedAt||'')).slice(0,8);
+  if(!mine.length){ wrap.style.display='none'; return; }
+  wrap.style.display='block';
+  list.innerHTML = mine.map(r=>`<div class="ss-row">
+      <div>${r.dateStr}<div style="font-size:11px;color:#5A5A5A;">${r.currentShiftLabel||'—'} → ${r.requestedLabel||'—'}</div></div>
+      <div>${ssPillHTML(r.status)}</div>
+    </div>`).join('');
+}
+
+async function ssSubmitRequest(){
+  const empId = document.getElementById('emp-select')?.value;
+  const emp = (window.employees||[]).find(e=>e.id===empId);
+  const dateStr = document.getElementById('ss-date').value;
+  const reqSel = document.getElementById('ss-requested');
+  const reqVal = reqSel.value;
+  const note = document.getElementById('ss-note').value.trim();
+  const msg = document.getElementById('ss-form-msg');
+  const submitBtn = document.getElementById('ss-submit-btn');
+
+  if(!emp || !dateStr || !reqVal){
+    msg.style.color='#C62828';
+    msg.textContent='⚠️ Kumpletuhin muna ang petsa at hiling na shift.';
+    return;
+  }
+  if(!window._fbDB || !window._fbFns){
+    msg.style.color='#C62828';
+    msg.textContent='⚠️ Walang koneksyon sa server. Subukan ulit.';
+    return;
+  }
+  const requestedLabel = reqVal==='REST' ? '😴 Rest Day'
+    : (reqSel.options[reqSel.selectedIndex]?.textContent || reqVal);
+  const d = new Date(dateStr+'T00:00:00');
+  const assigned = ssGetShiftForDay(empId, d.getDay(), dateStr);
+  const currentShiftLabel = assigned==='REST' ? '😴 Rest Day'
+    : (assigned && assigned.id) ? (assigned.label||'')+' '+assigned.name+' ('+assigned.start+'–'+assigned.end+')'
+    : '— Off —';
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Nagpapadala…';
+  try{
+    const {ref,push,set} = window._fbFns;
+    const newRef = push(ref(window._fbDB,'shiftSwitchRequests'));
+    await set(newRef, {
+      id: newRef.key,
+      empId, empName: emp.name, branch: emp.branch||'',
+      dateStr, requestedShift: reqVal, requestedLabel, currentShiftLabel,
+      note, status:'pending', requestedAt: new Date().toISOString()
+    });
+    msg.style.color='#2E7D32';
+    msg.textContent='✅ Naipadala! Hintayin na lang ma-approve.';
+    document.getElementById('ss-note').value='';
+    reqSel.value='';
+    setTimeout(()=>{ ssToggleForm(); msg.textContent=''; }, 1800);
+  }catch(e){
+    msg.style.color='#C62828';
+    msg.textContent='⚠️ Hindi naipadala. Subukan ulit.';
+  }
+  submitBtn.disabled = false;
+  submitBtn.textContent = '📨 Ipadala ang Request';
+}
+
+window.ssToggleForm = ssToggleForm;
+window.ssSubmitRequest = ssSubmitRequest;
+window.ssRenderShiftCard = ssRenderShiftCard;
 
 // Two independent gates now stand in front of a punch: the face must be
 // verified, and there must be a location fix. Either one missing keeps the
@@ -1572,6 +1817,25 @@ if(!fbCfg?.apiKey||!fbCfg?.databaseURL){
     onValue(ref(db,'empShifts'), snap => {
       const data = snap.val();
       if (data) { empShifts = data; lsSet('empShifts', empShifts); }
+    });
+
+    // Feeds the "Schedule Mo" / "Request Shift Switch" card (kept as its own
+    // copy rather than reusing shiftDefs/empShifts above, since those two
+    // live in a different scope here and aren't readable from the classic
+    // <script> below where that card's code lives). Bridged to window so the
+    // classic script can read and re-render whenever fresh data arrives.
+    onValue(ref(db,'shiftDefs'), snap => {
+      const data = snap.val();
+      window.ssShiftDefs = data ? (Array.isArray(data) ? data : Object.values(data)) : [];
+      window.ssRenderShiftCard && window.ssRenderShiftCard();
+    });
+    onValue(ref(db,'empShifts'), snap => {
+      window.ssEmpShifts = snap.val() || {};
+      window.ssRenderShiftCard && window.ssRenderShiftCard();
+    });
+    onValue(ref(db,'shiftSwitchRequests'), snap => {
+      window.ssRequests = snap.val() || {};
+      window.ssRenderShiftCard && window.ssRenderShiftCard();
     });
 
     // Pull today log
