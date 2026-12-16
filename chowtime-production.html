@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261216-104500 -->
+<!-- BUILD:20261216-143000 -->
 </head>
 <body>
 
@@ -205,6 +205,7 @@ setTimeout(alignNavTop,300);
   <div class="modal-box">
     <h2 id="qrViewName" style="color:var(--maroon);margin:0 0 4px;">📱 Bank/GCash QR</h2>
     <img id="qrViewImg" style="width:100%;max-width:260px;border-radius:10px;border:1px solid var(--line);margin:10px 0;">
+    <div id="qrViewAmount" style="display:none;background:var(--gold-light);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px;"></div>
     <div id="qrViewDetails" style="font-size:13px;color:#5A5A5A;margin-bottom:14px;"></div>
     <button class="btn ghost" type="button" onclick="document.getElementById('qrViewModal').classList.remove('show')">Close</button>
   </div>
@@ -2242,7 +2243,10 @@ window.setProdPaidStatus = setProdPaidStatus;
 
 // Shows one staff member's saved Bank/GCash QR big enough to scan — used by
 // the "Show" button in the Payroll tab when it's time to pay them.
-function showStaffQR(sid){
+// netPay/periodLabel are passed in from that table row so the amount shown
+// is exactly what's on screen for that staff member — no separate lookup
+// that could drift from it (same pattern as chowtime-payroll.html).
+function showStaffQR(sid, netPay, periodLabel){
   const s = state.staff[sid];
   if(!s) return;
   if(!s.gcashQR){
@@ -2251,6 +2255,15 @@ function showStaffQR(sid){
   }
   document.getElementById('qrViewName').textContent = `📱 ${s.name}`;
   document.getElementById('qrViewImg').src = s.gcashQR;
+  const amtBox = document.getElementById('qrViewAmount');
+  if(netPay != null && !isNaN(netPay)){
+    amtBox.innerHTML = `${periodLabel ? `<div style="font-size:11px;color:#5A5A5A;text-transform:uppercase;letter-spacing:.5px;">${periodLabel}</div>` : ''}
+      <div style="font-size:12px;color:#5A5A5A;margin-top:2px;">${s.name} — Net Pay</div>
+      <div style="font-size:24px;font-weight:800;color:var(--maroon);">₱${fmt(netPay)}</div>`;
+    amtBox.style.display = 'block';
+  } else {
+    amtBox.style.display = 'none';
+  }
   document.getElementById('qrViewDetails').textContent = s.account ? `Account: ${s.account}` : '';
   document.getElementById('qrViewModal').classList.add('show');
 }
@@ -2328,7 +2341,7 @@ function renderProdPayroll(main){
             <option value="paid" ${status==='paid'?'selected':''}>Paid</option>
           </select>
         </td>
-        <td><button type="button" class="btn ghost sm" onclick="showStaffQR('${r.id}')">📱 Show</button></td>
+        <td><button type="button" class="btn ghost sm" onclick="showStaffQR('${r.id}', ${r.net}, '${String(cutoffLabel(ck)||'').replace(/'/g,"\\'")}')">📱 Show</button></td>
       </tr>`;
     }).join('') || `<tr><td colspan="8" class="empty">No staff.</td></tr>`;
     document.querySelectorAll('.ppBasicRate').forEach(inp=>{
