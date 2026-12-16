@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261201-123100 -->
+<!-- BUILD:20261216-141500 -->
 </head>
 <body>
 
@@ -185,7 +185,7 @@ tbody td{padding:9px 11px;}
   <button onclick="showTab('thirteenth')">🎁 13th Month</button>
   <button onclick="showTab('tips')">💰 Sales Incentives</button>
   <button onclick="showTab('memo')">📋 Memo Log</button>
-  <button onclick="showTab('shifts')">📅 Shift Scheduler</button>
+  <button onclick="showTab('shifts')">📅 Shift Scheduler<span id="nav-ssr-badge" style="display:none;margin-left:5px;background:var(--red,#C0392B);color:#fff;font-size:10px;font-weight:800;padding:1px 6px;border-radius:9px;"></span></button>
   <button onclick="showTab('clockmon')">📡 Clock Monitor</button>
   <button onclick="showTab('settings')">⚙️ Settings</button>
 </nav>
@@ -3091,6 +3091,34 @@ function approveSwitchRequest(id){
   if(!empShifts[r.empId]) empShifts[r.empId] = {type:'rotation',rotation:{},restDay:null,dates:{}};
   if(!empShifts[r.empId].dates) empShifts[r.empId].dates = {};
   empShifts[r.empId].dates[r.dateStr] = r.requestedShift;
+
+  // A branch with only 2 crew has nobody left to split the day with once one
+  // of them is off — the other one has to cover the whole day solo. So an
+  // approved Rest Day request auto-switches their one remaining partner to
+  // that branch's "Straight" shift for that same date, same as if an admin
+  // had edited it by hand. Only fires for a REST request, only when the
+  // branch has exactly 2 people, and only if that branch (or chain-wide) has
+  // a Straight-type shift set up — otherwise nothing is silently skipped;
+  // Norman gets told so he can apply it himself.
+  let afterApproveAlert = '';
+  if(r.requestedShift === 'REST'){
+    const branchEmps = employees.filter(e => e && e.id && (e.branch||'') === (r.branch||''));
+    if(branchEmps.length === 2){
+      const partner = branchEmps.find(e => e.id !== r.empId);
+      const straightDef = getShiftDefs().find(sd => sd.branch===r.branch && inferShiftType(sd)==='straight')
+        || getShiftDefs().find(sd => !sd.branch && inferShiftType(sd)==='straight');
+      if(partner && straightDef){
+        if(!empShifts[partner.id]) empShifts[partner.id] = {type:'rotation',rotation:{},restDay:null,dates:{}};
+        if(!empShifts[partner.id].dates) empShifts[partner.id].dates = {};
+        empShifts[partner.id].dates[r.dateStr] = straightDef.id;
+        afterApproveAlert = '✅ '+partner.name+' was auto-set to Straight Duty for '+r.dateStr+' — only 2 crew at '+(r.branch||'this branch')+', so they cover the whole day solo.';
+      } else if(partner && !straightDef){
+        afterApproveAlert = '⚠ '+r.empName+'\'s Rest Day is approved, but '+(r.branch||'this branch')+' has no "Straight" shift type set up — '
+          +partner.name+' was NOT auto-switched. Set one up in Shift Scheduler, then update '+partner.name+'\'s schedule for '+r.dateStr+' by hand.';
+      }
+    }
+  }
+
   save('empShifts', empShifts);
   syncShiftsToFirebase();
 
@@ -3101,9 +3129,22 @@ function approveSwitchRequest(id){
   syncSwitchRequestsToFirebase();
 
   showToastAdmin && showToastAdmin('✅ Approved — schedule updated for '+r.dateStr);
+  if(afterApproveAlert) alert(afterApproveAlert);
   renderSwitchRequests(); renderShiftAssignment(); renderWeeklySchedule();
 }
 window.approveSwitchRequest = approveSwitchRequest;
+
+// Red count badge on the "Shift Scheduler" nav button itself, visible from
+// any tab — otherwise a new crew request just sits quietly in that panel
+// until someone happens to open it.
+function updateSsrBadge(){
+  const badge = document.getElementById('nav-ssr-badge');
+  if(!badge) return;
+  const n = Object.values(shiftSwitchRequests||{}).filter(r=>r && r.status==='pending').length;
+  badge.textContent = n;
+  badge.style.display = n ? 'inline-block' : 'none';
+}
+window.updateSsrBadge = updateSsrBadge;
 
 function rejectSwitchRequest(id){
   const r = shiftSwitchRequests[id];
@@ -3144,9 +3185,18 @@ function renderSwitchRequests(){
     : r.status==='approved'
     ? '<span style="background:#d4edda;color:var(--green);padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">✅ Approved</span>'
     : '<span style="background:#fde8e6;color:var(--red);padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">🚫 Rejected</span>';
+  // Not a hard rule — crew can still submit last-minute (real emergencies
+  // don't wait 2 days), this just surfaces which pending ones need a fast
+  // decision so they don't sit unread until it's too late to act on.
+  const todayStr0 = new Date().toISOString().slice(0,10);
+  const isUrgent = r => {
+    if(r.status!=='pending') return false;
+    const days = (new Date(r.dateStr+'T00:00:00') - new Date(todayStr0+'T00:00:00')) / 86400000;
+    return days <= 2;
+  };
   tbody.innerHTML = list.map(r=>`<tr>
     <td><strong>${r.empName}</strong>${r.branch?'<div style="font-size:10px;color:var(--muted);">'+r.branch+'</div>':''}</td>
-    <td style="font-size:12px;">${r.dateStr}</td>
+    <td style="font-size:12px;">${r.dateStr}${isUrgent(r)?'<div style="margin-top:2px;"><span style="background:#fde8e6;color:var(--red);padding:1px 7px;border-radius:9px;font-size:10px;font-weight:800;">⚠️ URGENT</span></div>':''}</td>
     <td style="font-size:12px;color:var(--muted);">${r.currentShiftLabel||'—'}</td>
     <td style="font-size:12px;font-weight:600;">${r.requestedLabel||'—'}</td>
     <td style="font-size:11px;color:var(--muted);max-width:160px;">${r.note||'—'}</td>
@@ -3353,6 +3403,9 @@ function renderDashboard() {
   const prob=employees.filter(e=>e.type==='Probationary');
   if(prob.length) alerts.push(`🕐 ${prob.length} probationary employee(s) — check regularization schedule.`);
   if(loans.filter(l=>l.status!=='Paid').length) alerts.push(`💳 ${loans.filter(l=>l.status!=='Paid').length} active loan(s) — deductions auto-applied in payroll.`);
+  const pendingSsr = Object.values(shiftSwitchRequests||{}).filter(r=>r && r.status==='pending').length;
+  if(pendingSsr) alerts.push(`🔁 ${pendingSsr} pending shift switch request(s) — <a href="#" onclick="showTab('shifts');return false;" style="color:var(--brand);font-weight:700;">review here</a>.`);
+  updateSsrBadge();
   document.getElementById('alerts-list').innerHTML = alerts.length
     ? alerts.map(a=>`<div class="alert alert-warn" style="margin-bottom:8px;">${a}</div>`).join('')
     : `<div class="alert alert-success">✅ No alerts this period.</div>`;
@@ -6393,6 +6446,7 @@ onValue(ref(db,'shiftSwitchRequests'), snap => {
     save('shiftSwitchRequests', shiftSwitchRequests);
     const active = document.querySelector('.page.active');
     if (active?.id === 'page-shifts') renderSwitchRequests();
+    updateSsrBadge();
   }
 });
 
