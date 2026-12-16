@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261213-114000 -->
+<!-- BUILD:20261216-150000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -19320,7 +19320,74 @@ function App(){
           const delta=prevSalesCmp>0
             ? Math.round((sales-prevSalesCmp)/prevSalesCmp*100) : null;
 
+          // Cash variance alert — any branch whose most recently closed day
+          // (yesterday) came up ₱50 or more short/over. Same ₱50 threshold
+          // and "yesterday" check the Branches page already badges per card;
+          // named here explicitly since Dashboard is the first thing an
+          // owner sees on opening the app, not something to go looking for.
+          const _cvYest=(function(){const d=new Date();d.setDate(d.getDate()-1);return localDate(d);})();
+          const cashVarianceAlerts=branches.map(b=>{
+            const zY=(zHistAll||[]).find(r=>r.branch===b.id&&r.date===_cvYest);
+            return (zY&&Math.abs(Number(zY.shortOver)||0)>=50)
+              ? {branch:b,amt:Number(zY.shortOver)||0} : null;
+          }).filter(Boolean);
+
+          // Auto-close (the app rolling up a day the crew forgot to close,
+          // next time someone opens it) never had a physical drawer count to
+          // work from — attachCountedCash() only fills in countedCash/
+          // shortOver when a cash_counts doc exists, so an auto-closed day
+          // leaves countedCash undefined. That day is silent in both the
+          // variance alert above AND the Branches page's own "not closed"
+          // badge (a daily_sales row DOES exist, just with nothing counted)
+          // — worth flagging on its own since no count at all is a bigger
+          // gap than a ₱50 variance.
+          const uncountedAlerts=branches.map(b=>{
+            const zY=(zHistAll||[]).find(r=>r.branch===b.id&&r.date===_cvYest);
+            return (zY&&zY.countedCash===undefined) ? {branch:b} : null;
+          }).filter(Boolean);
+
           return h("div",null,
+
+          cashVarianceAlerts.length>0&&h("div",{
+            style:{background:"#FFEBEE",border:"1px solid #FFCDD2",
+              borderRadius:10,padding:"11px 14px",marginBottom:12}},
+            h("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:6}},
+              h("span",{style:{fontSize:16}},"⚠️"),
+              h("div",{style:{fontSize:13,fontWeight:800,color:"#C62828"}},
+                cashVarianceAlerts.length+" branch"+(cashVarianceAlerts.length>1?"es":"")
+                  +" with a ₱50+ cash variance (yesterday, "+_cvYest+")")),
+            cashVarianceAlerts.map(a=>h("div",{key:a.branch.id,
+              style:{display:"flex",justifyContent:"space-between",
+                fontSize:13,padding:"4px 0",borderTop:"1px solid #FFCDD2"}},
+              h("span",null,a.branch.full),
+              h("span",{style:{fontWeight:800,color:"#C62828"}},
+                (a.amt>=0?"+":"−")+"₱"+peso(Math.abs(a.amt))
+                +(a.amt>=0?" over":" short")))),
+            h("button",{onClick:()=>setPage("branches"),
+              style:{marginTop:8,padding:"7px 13px",borderRadius:8,
+                border:"1px solid #FFCDD2",background:"#fff",color:"#C62828",
+                fontWeight:700,fontSize:12,cursor:"pointer"}},
+              "View in Branches →")),
+
+          uncountedAlerts.length>0&&h("div",{
+            style:{background:"#FFF3CD",border:"1px solid #FFE69C",
+              borderRadius:10,padding:"11px 14px",marginBottom:12}},
+            h("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:6}},
+              h("span",{style:{fontSize:16}},"📋"),
+              h("div",{style:{fontSize:13,fontWeight:800,color:"#7a5500"}},
+                uncountedAlerts.length+" branch"+(uncountedAlerts.length>1?"es":"")
+                  +" auto-closed yesterday ("+_cvYest+") with no cash count")),
+            h("div",{style:{fontSize:12,color:"#7a5500",marginBottom:4}},
+              "Crew forgot to close — the app closed the day on its own when it was next opened, but nobody counted the drawer, so there's no short/over on record."),
+            uncountedAlerts.map(a=>h("div",{key:a.branch.id,
+              style:{fontSize:13,fontWeight:700,color:"#7a5500",
+                padding:"4px 0",borderTop:"1px solid #FFE69C"}},
+              a.branch.full)),
+            h("button",{onClick:()=>setPage("branches"),
+              style:{marginTop:8,padding:"7px 13px",borderRadius:8,
+                border:"1px solid #FFE69C",background:"#fff",color:"#7a5500",
+                fontWeight:700,fontSize:12,cursor:"pointer"}},
+              "View in Branches →")),
 
           // ── PERIOD + BRANCH ──
           h("div",{style:{background:"#fff",border:"1px solid "+C.border,
