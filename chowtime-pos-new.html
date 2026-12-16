@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261216-170000 -->
+<!-- BUILD:20261216-180000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -3303,6 +3303,15 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
   const [saved,setSaved]     = useState(false);
   const [selDate,setSelDate] = useState(today);
   const [showHistory,setShowHistory] = useState(false);
+  // Once the drawer total is confirmed (moving on to Remittance), the raw
+  // denomination counts lock — no more "saw it was over at Review, went back
+  // to Step 2, shaved the count down." Nothing below unlocks this for a
+  // branch account; only an owner's Amend can.
+  const [countLocked,setCountLocked] = useState(false);
+  // Owner-only override once today is already closed — see the read-only
+  // gate in the main render below.
+  const [amending,setAmending] = useState(false);
+  const [amendReason,setAmendReason] = useState("");
   // stays "in" — the Cash Out door was closed, see RECORD CASH MOVEMENT
 
   // Load today's existing count + history from Firebase
@@ -3423,6 +3432,17 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
   const expectedCash = openingFund + todaySales + cashIn
     - cashOut - todayExpenses;
   const variance = totalCash - expectedCash;
+  // Denominations are editable only before they've been confirmed (moving
+  // past Step 2), or during an owner's explicit Amend.
+  const countEditable = !countLocked || amending;
+  // Same bar the Step-4 wizard button enforces — hoisted so the header's
+  // "🏁 Close Store" shortcut can't skip past it. That shortcut used to call
+  // saveCashCount(true) directly with no checks at all, which made the
+  // required name + required variance note pointless: anyone could just use
+  // the header button instead of the wizard and bypass both.
+  const closeReady = (counterName||"").trim().length>0
+    && (Math.abs(variance)<0.01 || (countNote||"").trim().length>0)
+    && (!amending || (amendReason||"").trim().length>0);
 
   const saveCashCount = async(isClosing=false)=>{
     if(totalCash===0&&!isClosing){showT("Enter denominations first","warn");return;}
@@ -3454,6 +3474,14 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
         isClosing,
         timestamp: serverTimestamp(),
       };
+      // An owner correcting an already-closed day — tagged separately from
+      // the crew's own closing note so it's always clear a figure was
+      // changed after the fact, by whom, and why.
+      if(amending){
+        payload.amendedBy = user.name;
+        payload.amendReason = (amendReason||"").trim();
+        payload.amendedAt = serverTimestamp();
+      }
       // Use date+branch as document ID so it upserts
       await setDoc(
         doc(db,"cash_counts",branchId+"_"+today),
@@ -3466,10 +3494,13 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
       // Save na walang binago ay hindi na nagsusulat — pareho lang naman ang
       // laman, kaya walang naidaragdag kundi gastos sa quota at kalat sa trail.
       try{
-        const fp=JSON.stringify([counts,remitField,remitLogged,
-          countNote,isClosing,totalCash]);
+        // An amend always logs — the reason text itself is the thing worth
+        // keeping even when the figures end up the same.
+        const fp=amending
+          ? "AMEND:"+JSON.stringify([counts,remitField,remitLogged,countNote,totalCash,amendReason,Date.now()])
+          : JSON.stringify([counts,remitField,remitLogged,countNote,isClosing,totalCash]);
         const lastToday=countLog.find(l=>l.date===today);
-        if(!lastToday||lastToday.fingerprint!==fp){
+        if(amending||!lastToday||lastToday.fingerprint!==fp){
           await addDoc(collection(db,"cash_count_log"), Object.assign({},payload,{
             countDocId: branchId+"_"+today, fingerprint: fp,
             time: new Date().toLocaleTimeString("en-PH",{hour:"2-digit",minute:"2-digit"}),
@@ -3478,7 +3509,8 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
         }
       }catch(e2){ console.warn("cash_count_log failed:",e2); }
       setSaved(true);
-      showT(isClosing?"Closing count saved! ₱"+peso(closingBalance)+" carried over ✓":"Cash count saved ✓");
+      if(amending){ setAmending(false); setCountLocked(false); setAmendReason(""); }
+      showT(amending?"Amendment saved ✓":(isClosing?"Closing count saved! ₱"+peso(closingBalance)+" carried over ✓":"Cash count saved ✓"));
     }catch(e){showT("Save failed","err");console.error(e);}
   };
 
@@ -3596,23 +3628,84 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
 
   const selHistory = history.find(c=>c.date===selDate);
 
+  // Already closed today — the branch account can look but not touch. This
+  // is the other half of "hindi na nila mababalikan": locking the
+  // denominations mid-flow (countLocked, above) stops the "saw it was over,
+  // went back, shaved the count" move DURING closing; this stops reopening
+  // the whole thing AFTER closing and resaving different numbers, which
+  // would have silently overwritten the real figures with no sign of it
+  // anywhere except the cash_count_log audit trail.
+  const todayClosed = !showHistory && history.find(c=>c.date===today&&c.isClosing);
+  const isOwner = user.role==="owner";
+
+  if(todayClosed && !amending){
+    const tc=todayClosed;
+    const tcVar=Number(tc.variance)||0;
+    return h("div",null,
+      h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}},
+        h("div",null,
+          h("h2",{style:{margin:0,fontSize:17,fontWeight:800}},"💰 Cash Count — "+curBranch.name),
+          h("div",{style:{fontSize:13,color:C.muted,marginTop:2}},today+" — already closed")),
+        h("button",{onClick:()=>setShowHistory(true),
+          style:{padding:"7px 13px",background:"#fff",border:"1px solid "+C.border,borderRadius:8,fontSize:13,cursor:"pointer"}},
+          "📅 History")),
+      h("div",{style:{background:"#fff",borderRadius:12,border:"1px solid "+C.border,padding:"16px",marginBottom:12}},
+        h("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:10}},
+          h("span",{style:{fontSize:20}},"🔒"),
+          h("b",{style:{fontSize:15}},"Naka-close na ang araw na ito")),
+        h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,fontSize:13}},
+          h("div",null,h("div",{style:{color:C.muted,fontSize:11}},"COUNTED CASH"),h("b",null,"₱"+peso(tc.totalCash))),
+          h("div",null,h("div",{style:{color:C.muted,fontSize:11}},"SHORT/OVER"),
+            h("b",{style:{color:Math.abs(tcVar)<0.01?C.text:(tcVar>=0?C.success:C.danger)}},
+              Math.abs(tcVar)<0.01?"Balanced":((tcVar>=0?"+":"−")+"₱"+peso(Math.abs(tcVar))))),
+          h("div",null,h("div",{style:{color:C.muted,fontSize:11}},"COUNTED BY"),h("b",null,tc.countedBy||"—")),
+          h("div",null,h("div",{style:{color:C.muted,fontSize:11}},"CLOSING BALANCE"),h("b",null,"₱"+peso(tc.closingBalance))),
+        ),
+        tc.note&&h("div",{style:{marginTop:10,fontSize:13}},
+          h("div",{style:{color:C.muted,fontSize:11}},"NOTE"),h("div",null,"“"+tc.note+"”")),
+        tc.amendedBy&&h("div",{style:{marginTop:10,padding:"8px 11px",background:"#FFF3CD",borderRadius:8,fontSize:12,color:"#7a5500"}},
+          "✏️ Amended by "+tc.amendedBy+(tc.amendedAt&&tc.amendedAt.seconds?" on "+new Date(tc.amendedAt.seconds*1000).toLocaleDateString("en-PH"):"")
+          +(tc.amendReason?" — “"+tc.amendReason+"”":"")),
+        h("div",{style:{display:"flex",gap:8,marginTop:14}},
+          h("button",{onClick:()=>printCount(true,tc),
+            style:{padding:"9px 14px",background:"#fff",border:"1px solid "+C.border,borderRadius:8,fontSize:13,fontWeight:700,cursor:"pointer"}},
+            "🖨️ Print"),
+          isOwner
+            ? h("button",{onClick:()=>{
+                setCounts(tc.counts||DENOMS.reduce((a,d)=>({...a,[d.value]:0}),{}));
+                setNote(tc.note||"");
+                setCounterName(tc.countedBy||"");
+                setAmendReason("");
+                setCcStep(4); setCountLocked(false); setAmending(true);
+              },
+              style:{padding:"9px 14px",background:"#FFF3CD",border:"1px solid #FFE69C",borderRadius:8,fontSize:13,fontWeight:700,cursor:"pointer",color:"#7a5500"}},
+              "✏️ Amend (Owner)")
+            : h("div",{style:{fontSize:12,color:C.muted,alignSelf:"center"}},
+                "Kontakin ang Owner kung may kailangang itama dito.")
+        )
+      )
+    );
+  }
+
   return h("div",null,
     // Header
     h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}},
       h("div",null,
-        h("h2",{style:{margin:0,fontSize:17,fontWeight:800}},"💰 Cash Count — "+curBranch.name),
+        h("h2",{style:{margin:0,fontSize:17,fontWeight:800}},(amending?"✏️ Amending — ":"💰 Cash Count — ")+curBranch.name),
         h("div",{style:{fontSize:13,color:C.muted,marginTop:2}},today+" · Counted by: "+user.name)
       ),
       h("div",{style:{display:"flex",gap:7}},
-        h("button",{onClick:()=>setShowHistory(!showHistory),
+        !amending&&h("button",{onClick:()=>setShowHistory(!showHistory),
           style:{padding:"7px 13px",background:"#fff",border:"1px solid "+C.border,borderRadius:8,fontSize:13,cursor:"pointer"}},
           showHistory?"← Current Count":"📅 History"),
-        !showHistory&&h("button",{onClick:()=>printCount(false),
+        !showHistory&&h("button",{onClick:()=>printCount(amending?true:false),
           style:{padding:"7px 13px",background:"#fff",border:"1px solid "+C.border,borderRadius:8,fontSize:13,cursor:"pointer"}},"🖨️ Print"),
-        !showHistory&&h("button",{onClick:()=>saveCashCount(false),
+        !showHistory&&!amending&&h("button",{onClick:()=>saveCashCount(false),
           style:{padding:"7px 13px",background:C.info,border:"none",borderRadius:8,color:"#fff",fontSize:13,fontWeight:700,cursor:"pointer"}},"💾 Save"),
-        !showHistory&&h("button",{onClick:()=>saveCashCount(true),
-          style:{padding:"7px 13px",background:`linear-gradient(135deg,${C.primary},${C.dark})`,border:"none",borderRadius:8,color:"#fff",fontSize:13,fontWeight:700,cursor:"pointer"}},"🏁 Close Store")
+        !showHistory&&h("button",{disabled:!closeReady,
+          title:!closeReady?"Kumpletuhin muna sa 'SINO ANG BUMILANG'"+(amending?", NOTES, at DAHILAN NG AMEND":" at NOTES (kung may short/over)")+" bago mag-save.":"",
+          onClick:()=>{ if(!closeReady)return; saveCashCount(true); },
+          style:{padding:"7px 13px",background:closeReady?`linear-gradient(135deg,${C.primary},${C.dark})`:"#C8C8C8",border:"none",borderRadius:8,color:"#fff",fontSize:13,fontWeight:700,cursor:closeReady?"pointer":"not-allowed"}},amending?"💾 Save Amendment":"🏁 Close Store")
       )
     ),
 
@@ -3840,13 +3933,15 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
                 h("div",{style:{fontSize:12,color:C.muted}},"× "+( counts[d.value]||0)+" = ₱"+peso(((counts[d.value]||0)*d.value)))
               ),
               h("div",{style:{display:"flex",alignItems:"center",gap:6}},
-                h("button",{onClick:()=>setCounts(p=>({...p,[d.value]:Math.max(0,(p[d.value]||0)-1)})),
-                  style:{width:28,height:28,borderRadius:7,border:"1px solid "+C.border,background:"#fff",cursor:"pointer",fontSize:15,fontWeight:700}},"−"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),min:0,value:counts[d.value]||0,
+                h("button",{disabled:!countEditable,
+                  onClick:()=>setCounts(p=>({...p,[d.value]:Math.max(0,(p[d.value]||0)-1)})),
+                  style:{width:28,height:28,borderRadius:7,border:"1px solid "+C.border,background:"#fff",cursor:countEditable?"pointer":"not-allowed",fontSize:15,fontWeight:700,opacity:countEditable?1:.4}},"−"),
+                h("input",{type:"number",disabled:!countEditable,onFocus:e=>e.target.select(),min:0,value:counts[d.value]||0,
                   onChange:e=>setCounts(p=>({...p,[d.value]:parseInt(e.target.value)||0})),
-                  style:{width:52,textAlign:"center",padding:"4px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,fontWeight:700,outline:"none"}}),
-                h("button",{onClick:()=>setCounts(p=>({...p,[d.value]:(p[d.value]||0)+1})),
-                  style:{width:28,height:28,borderRadius:7,border:"1px solid "+d.color,background:d.color+"18",cursor:"pointer",fontSize:15,fontWeight:700,color:d.color}},"+")
+                  style:{width:52,textAlign:"center",padding:"4px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,fontWeight:700,outline:"none",background:countEditable?"#fff":"#f5f5f5"}}),
+                h("button",{disabled:!countEditable,
+                  onClick:()=>setCounts(p=>({...p,[d.value]:(p[d.value]||0)+1})),
+                  style:{width:28,height:28,borderRadius:7,border:"1px solid "+d.color,background:d.color+"18",cursor:countEditable?"pointer":"not-allowed",fontSize:15,fontWeight:700,color:d.color,opacity:countEditable?1:.4}},"+")
               )
             ))
           )
@@ -3867,17 +3962,23 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
                 h("div",{style:{fontSize:12,color:C.muted}},"× "+(counts[d.value]||0)+" = ₱"+peso(((counts[d.value]||0)*d.value)))
               ),
               h("div",{style:{display:"flex",alignItems:"center",gap:6}},
-                h("button",{onClick:()=>setCounts(p=>({...p,[d.value]:Math.max(0,(p[d.value]||0)-1)})),
-                  style:{width:28,height:28,borderRadius:7,border:"1px solid "+C.border,background:"#fff",cursor:"pointer",fontSize:15,fontWeight:700}},"−"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),min:0,value:counts[d.value]||0,
+                h("button",{disabled:!countEditable,
+                  onClick:()=>setCounts(p=>({...p,[d.value]:Math.max(0,(p[d.value]||0)-1)})),
+                  style:{width:28,height:28,borderRadius:7,border:"1px solid "+C.border,background:"#fff",cursor:countEditable?"pointer":"not-allowed",fontSize:15,fontWeight:700,opacity:countEditable?1:.4}},"−"),
+                h("input",{type:"number",disabled:!countEditable,onFocus:e=>e.target.select(),min:0,value:counts[d.value]||0,
                   onChange:e=>setCounts(p=>({...p,[d.value]:parseInt(e.target.value)||0})),
-                  style:{width:52,textAlign:"center",padding:"4px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,fontWeight:700,outline:"none"}}),
-                h("button",{onClick:()=>setCounts(p=>({...p,[d.value]:(p[d.value]||0)+1})),
-                  style:{width:28,height:28,borderRadius:7,border:"1px solid "+d.color,background:d.color+"18",cursor:"pointer",fontSize:15,fontWeight:700,color:d.color}},"+")
+                  style:{width:52,textAlign:"center",padding:"4px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,fontWeight:700,outline:"none",background:countEditable?"#fff":"#f5f5f5"}}),
+                h("button",{disabled:!countEditable,
+                  onClick:()=>setCounts(p=>({...p,[d.value]:(p[d.value]||0)+1})),
+                  style:{width:28,height:28,borderRadius:7,border:"1px solid "+d.color,background:d.color+"18",cursor:countEditable?"pointer":"not-allowed",fontSize:15,fontWeight:700,color:d.color,opacity:countEditable?1:.4}},"+")
               )
             ))
           )
-        )
+        ),
+        ccStep===2&&countLocked&&!amending&&h("div",{style:{fontSize:12,
+          color:C.muted,textAlign:"center",padding:"8px 0"}},
+          "🔒 Na-confirm na ang bilang — hindi na ito mababago."),
+
       ),
 
       // RIGHT: Summary + Remittance
@@ -4089,6 +4190,19 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
             style:{width:"100%",padding:"8px",border:"1px solid "+C.border,borderRadius:7,fontSize:13,outline:"none",resize:"none",height:52,boxSizing:"border-box",fontFamily:"inherit"}})
         ),
 
+        // Amend reason — required, separate from the original closing note,
+        // so there's always a clear record of WHY an already-closed day was
+        // reopened, on top of the automatic cash_count_log entry.
+        ccStep===4&&amending&&h("div",{style:{background:"#FFF3CD",border:"1px solid #FFE69C",borderRadius:12,padding:"13px 15px",marginBottom:10}},
+          h("div",{style:{fontSize:12,fontWeight:700,color:"#7a5500",marginBottom:5,letterSpacing:1}},"DAHILAN NG AMEND (required)"),
+          h("textarea",{value:amendReason,onChange:e=>setAmendReason(e.target.value),
+            placeholder:"e.g. Mali ang bilang ng ₱20, na-double count",
+            style:{width:"100%",padding:"8px",border:"1px solid #FFE69C",borderRadius:7,fontSize:13,outline:"none",resize:"none",height:52,boxSizing:"border-box",fontFamily:"inherit"}}),
+          h("button",{onClick:()=>{setAmending(false);setCountLocked(false);setAmendReason("");setCcStep(4);},
+            style:{marginTop:8,padding:"6px 12px",background:"#fff",border:"1px solid "+C.border,borderRadius:7,fontSize:12,cursor:"pointer"}},
+            "✕ Cancel Amend")
+        ),
+
         // ── STEP 1: EXPENSES ──
         ccStep===1&&h("div",{style:{background:"#fff",borderRadius:12,
           border:"1px solid "+C.border,padding:"14px 16px",marginBottom:10}},
@@ -4136,7 +4250,8 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
                   cursor:ackExpenses?"pointer":"not-allowed"}},
                 "Next → Count cash");
             if(ccStep===2)
-              return h("button",{onClick:()=>setCcStep(3),disabled:!(totalCash>0),
+              return h("button",{onClick:()=>{setCountLocked(true);setCcStep(3);},
+                disabled:!(totalCash>0),
                 style:{padding:"11px",borderRadius:9,border:"none",color:"#fff",
                   fontWeight:800,fontSize:14,
                   background:totalCash>0?C.primary:"#C8C8C8",
@@ -4147,16 +4262,13 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
                 style:{padding:"11px",borderRadius:9,border:"none",color:"#fff",
                   fontWeight:800,fontSize:14,background:C.primary,
                   cursor:"pointer"}},"Next → Review");
-            const offBy=Math.abs(variance)>=0.01;
-            const hasCounter=(counterName||"").trim().length>0;
-            const ready=hasCounter&&(!offBy||(countNote||"").trim().length>0);
-            return h("button",{disabled:!ready,
-              onClick:()=>{ if(!ready)return; saveCashCount(true); printCount(true); },
+            return h("button",{disabled:!closeReady,
+              onClick:()=>{ if(!closeReady)return; saveCashCount(true); if(!amending)printCount(true); },
               style:{padding:"11px",borderRadius:9,border:"none",color:"#fff",
                 fontWeight:800,fontSize:14,
-                background:ready?`linear-gradient(135deg,${C.primary},${C.dark})`:"#C8C8C8",
-                cursor:ready?"pointer":"not-allowed"}},
-              "🏁 Close & Print");
+                background:closeReady?`linear-gradient(135deg,${C.primary},${C.dark})`:"#C8C8C8",
+                cursor:closeReady?"pointer":"not-allowed"}},
+              amending?"💾 Save Amendment":"🏁 Close & Print");
           })()
         ),
         ccStep===4&&!(counterName||"").trim()&&
