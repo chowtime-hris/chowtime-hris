@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261216-150000 -->
+<!-- BUILD:20261216-170000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -3287,6 +3287,16 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
   // order is what produced shortages nobody could explain.
   const [ccStep,setCcStep] = useState(1);
   const [countNote,setNote]  = useState("");
+  // The branch logs in with ONE shared account, so user.name here is never
+  // the actual crew member who counted — it's whoever's credentials are on
+  // the tablet. Asked for by hand instead, so "countedBy" on a short/over
+  // actually names a person, not the login. Remembered per branch so the
+  // same person closing again doesn't have to retype it, but still editable
+  // — a different crew member closing just overwrites it.
+  const [counterName,setCounterName] = useState(()=>{
+    try{ return localStorage.getItem("ctCounterName_"+branchId)||""; }
+    catch(e){ return ""; }
+  });
   const [history,setHistory] = useState([]);
   const [countLog,setCountLog] = useState([]);
   const [loading,setLoading] = useState(true);
@@ -3439,7 +3449,8 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
         remittanceLogged: remitLogged,
         closingBalance,
         note: countNote,
-        countedBy: user.name,
+        countedBy: (counterName||"").trim()||user.name,
+        loggedInAs: user.name, // the shared account — kept for reference, not accountability
         isClosing,
         timestamp: serverTimestamp(),
       };
@@ -3477,7 +3488,7 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
     expenses:todayExpenses,
     remittance:remittanceAmt, remittanceField:remitField,
     remittanceLogged:remitLogged, closingBalance, note:countNote,
-    countedBy:user.name, branchName:curBranch.full};
+    countedBy:(counterName||"").trim()||user.name, branchName:curBranch.full};
 
   const printCount = (isClosing=false, rec=null)=>{
     // Ang reprint ay dapat ang PINILING record ang ilabas. Ang pagbasa ng live
@@ -4058,6 +4069,18 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
           )
         ),
 
+        // Who actually counted — the branch logs in with one shared account,
+        // so this is the only place a short/over ever gets tied to a real
+        // person instead of just "whoever's logged in."
+        ccStep===4&&h("div",{style:{background:"#fff",borderRadius:12,border:"1px solid "+C.border,padding:"13px 15px",marginBottom:10}},
+          h("div",{style:{fontSize:12,fontWeight:700,color:C.muted,marginBottom:5,letterSpacing:1}},"SINO ANG BUMILANG? (required)"),
+          h("input",{value:counterName,
+            onChange:e=>{setCounterName(e.target.value);
+              try{localStorage.setItem("ctCounterName_"+branchId,e.target.value);}catch(err){}},
+            placeholder:"Pangalan mo",
+            style:{width:"100%",padding:"9px 11px",border:"1px solid "+C.border,borderRadius:7,fontSize:14,outline:"none",boxSizing:"border-box",fontFamily:"inherit"}})
+        ),
+
         // Notes
         ccStep===4&&h("div",{style:{background:"#fff",borderRadius:12,border:"1px solid "+C.border,padding:"13px 15px",marginBottom:10}},
           h("div",{style:{fontSize:12,fontWeight:700,color:C.muted,marginBottom:5,letterSpacing:1}},"NOTES (optional)"),
@@ -4125,7 +4148,8 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
                   fontWeight:800,fontSize:14,background:C.primary,
                   cursor:"pointer"}},"Next → Review");
             const offBy=Math.abs(variance)>=0.01;
-            const ready=!offBy||(countNote||"").trim().length>0;
+            const hasCounter=(counterName||"").trim().length>0;
+            const ready=hasCounter&&(!offBy||(countNote||"").trim().length>0);
             return h("button",{disabled:!ready,
               onClick:()=>{ if(!ready)return; saveCashCount(true); printCount(true); },
               style:{padding:"11px",borderRadius:9,border:"none",color:"#fff",
@@ -4135,7 +4159,11 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
               "🏁 Close & Print");
           })()
         ),
-        ccStep===4&&Math.abs(variance)>=0.01&&!(countNote||"").trim()&&
+        ccStep===4&&!(counterName||"").trim()&&
+          h("div",{style:{fontSize:12,color:C.danger,fontWeight:700,
+            textAlign:"center",marginTop:6}},
+            "Ilagay muna kung sino ang bumilang bago mag-close."),
+        ccStep===4&&(counterName||"").trim()&&Math.abs(variance)>=0.01&&!(countNote||"").trim()&&
           h("div",{style:{fontSize:12,color:C.danger,fontWeight:700,
             textAlign:"center",marginTop:6}},
             "₱"+peso(Math.abs(variance))+" is "+(variance>0?"over":"short")
@@ -10401,6 +10429,12 @@ async function attachCountedCash(db,branch,date,roll){
     roll.shortOver=Math.round(((Number(d.totalCash)||0)
       -(Number(roll.cashOnHand)||0))*100)/100;
     roll.countedBy=d.countedBy||"";
+    // The crew-typed explanation for a short/over (required at closing
+    // whenever the count doesn't match — see CashCountPage's "ready" check)
+    // was only ever saved on the cash_counts doc itself, so Reports/P&L/
+    // Dashboard — everything built from daily_sales — never saw it even
+    // though the crew was forced to write one.
+    roll.varianceNote=d.note||"";
   }catch(e){ console.warn("attachCountedCash",branch,date,e); }
 }
 
@@ -21357,7 +21391,8 @@ function App(){
             ["Date","Branch","Gross","Discounts","Voids","VoidAmt","Net",
              "VATable","VAT","VATExempt","Txns","DineIn","Takeout",
              "CashSales","GCash","Maya","Bank","FoodPanda","GrabFood",
-             "Opening","CashIn","CashOut","CashOnHand","SIFrom","SITo","ClosedBy"]
+             "Opening","CashIn","CashOut","CashOnHand","SIFrom","SITo","ClosedBy",
+             "ShortOver","CountedBy","VarianceNote"]
           ];
           const toCSV=(list)=>{
             const out=CSV.slice();
@@ -21365,7 +21400,8 @@ function App(){
               r.voidCount,r.voidAmt,r.net,r.vatableSales,r.vatAmount,r.vatExempt,
               r.txns,r.dineIn,r.takeout,r.cashSales,r.gcash,r.maya,r.bank,
               r.foodpanda,r.grabfood,
-              r.opening,r.cashIn,r.cashOut,r.cashOnHand,r.siFrom,r.siTo,r.closedBy]
+              r.opening,r.cashIn,r.cashOut,r.cashOnHand,r.siFrom,r.siTo,r.closedBy,
+              r.shortOver,r.countedBy,r.varianceNote]
               .map(v=>{
                 const t=(v===undefined||v===null)?"":String(v);
                 return /[",\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;
@@ -21596,7 +21632,20 @@ function App(){
                       h("div",{style:{fontSize:13}},bName(r.branch)),
                       h("div",{style:{fontSize:11,color:C.muted}},
                         "12:00 AM – 11:59 PM"+(r.backfilled?" · backfill":"")+
-                        (r.closedBy?" · "+r.closedBy:""))),
+                        (r.closedBy?" · "+r.closedBy:"")),
+                      // Surfaces the short/over + the note the crew was
+                      // required to type at closing for it — previously only
+                      // visible by opening that exact day's cash count.
+                      (r.shortOver!==undefined&&Math.abs(Number(r.shortOver)||0)>=0.01)&&
+                        h("div",{style:{fontSize:11,fontWeight:700,marginTop:2,
+                          color:Number(r.shortOver)>=0?"#2E7D32":"#C62828"}},
+                          (Number(r.shortOver)>=0?"+":"−")+"₱"+peso(Math.abs(Number(r.shortOver)))
+                          +(Number(r.shortOver)>=0?" over":" short")
+                          +(r.countedBy?" · "+r.countedBy:"")
+                          +(r.varianceNote?" · “"+r.varianceNote+"”":" · no reason given")),
+                      (r.countedCash===undefined)&&h("div",{style:{fontSize:11,
+                        fontWeight:700,marginTop:2,color:"#7a5500"}},
+                        "📋 auto-closed, no cash count")),
                     h("div",{style:{fontSize:13,fontWeight:800,textAlign:"right"}},
                       "₱"+peso(r.net)),
                     h("div",{style:{fontSize:13,textAlign:"right"}},r.txns||0),
@@ -24570,9 +24619,20 @@ function App(){
             // hardcoded, so a change never needs a new build.
             const bCommi=Math.round(bPO*((Number(plSettings.commiPct)||0)/100)
               *100)/100;
+            // Cash Short/Over — reference only, same treatment as Commi
+            // Income above: shown on the statement, never folded into NET
+            // INCOME itself. It comes from the Z-Reading's drawer count
+            // (daily_sales.shortOver), not from orders, so it can't be
+            // double-counted against anything else on this page; it also
+            // already carries the crew's required reason (see Reports).
+            const bCashVar=Math.round((zHistAll||[])
+              .filter(function(r){return r.branch===bid
+                &&String(r.date||"")>=R.from&&String(r.date||"")<=R.to
+                &&r.shortOver!==undefined;})
+              .reduce(function(a,r){return a+(Number(r.shortOver)||0);},0)*100)/100;
             return {b:b,sales:bSales,gross:bGross,disc:bDisc,
               exp:bExpDaily+bExpFixed,expDaily:bExpDaily,expFixed:bExpFixed,
-              ca:bCA,vat:bVatMarkup,po:bPO,commi:bCommi,txns:bOrders.length,
+              ca:bCA,vat:bVatMarkup,po:bPO,commi:bCommi,cashVar:bCashVar,txns:bOrders.length,
               cogs:bCogs,cogsFromMove:bMoveCogs!=null,
               grossProfit:bGrossProfit,
               openValue:st?st.openValue:null,
@@ -24599,7 +24659,7 @@ function App(){
           let wTot=wideRows.reduce(function(a,r){
             a.sales+=r.sales; a.exp+=r.exp; a.vat+=r.vat||0;
             a.expDaily+=r.expDaily||0; a.expFixed+=r.expFixed||0;
-            a.po+=r.po; a.commi+=r.commi||0; a.txns+=r.txns;
+            a.po+=r.po; a.commi+=r.commi||0; a.cashVar+=r.cashVar||0; a.txns+=r.txns;
             if(r.cogs!=null){
               a.cogs+=r.cogs; a.grossProfit+=r.grossProfit; a.anyCogs=true;
             }
@@ -24608,7 +24668,7 @@ function App(){
             if(r.value!=null){a.value+=r.value; a.anyValue=true;}
             if(r.net!=null)a.net+=r.net; else a.netIncomplete=true;
             return a;
-          },{sales:0,exp:0,vat:0,expDaily:0,expFixed:0,po:0,commi:0,txns:0,
+          },{sales:0,exp:0,vat:0,expDaily:0,expFixed:0,po:0,commi:0,cashVar:0,txns:0,
              cogs:0,grossProfit:0,net:0,value:0,openValue:0,closeValue:0,
              anyCogs:false,anyValue:false,anyOpen:false,anyClose:false,
              netIncomplete:false});
@@ -24643,7 +24703,7 @@ function App(){
             wTot=wideRows.reduce(function(a,r){
               a.sales+=r.sales; a.exp+=r.exp; a.vat+=r.vat||0;
               a.expDaily+=r.expDaily||0; a.expFixed+=r.expFixed||0;
-              a.po+=r.po; a.commi+=r.commi||0; a.txns+=r.txns;
+              a.po+=r.po; a.commi+=r.commi||0; a.cashVar+=r.cashVar||0; a.txns+=r.txns;
               if(r.cogs!=null){
                 a.cogs+=r.cogs; a.grossProfit+=r.grossProfit; a.anyCogs=true;
               }
@@ -24652,7 +24712,7 @@ function App(){
               if(r.value!=null){a.value+=r.value; a.anyValue=true;}
               if(r.net!=null)a.net+=r.net; else a.netIncomplete=true;
               return a;
-            },{sales:0,exp:0,vat:0,expDaily:0,expFixed:0,po:0,commi:0,txns:0,
+            },{sales:0,exp:0,vat:0,expDaily:0,expFixed:0,po:0,commi:0,cashVar:0,txns:0,
                cogs:0,grossProfit:0,net:0,value:0,openValue:0,closeValue:0,
                anyCogs:false,anyValue:false,anyOpen:false,anyClose:false,
                netIncomplete:false});
@@ -25129,9 +25189,17 @@ function App(){
                 // Norman is after — needs cost of goods loaded first (the
                 // button above), same as that column, so it is a dash until
                 // then rather than a number quietly missing COGS.
-                cell(r.net==null?"—":money(r.net),
-                  {fontWeight:800,
-                   color:r.net==null?C.muted:(r.net>=0?C.success:C.danger)})
+                h("div",{style:{textAlign:"right"}},
+                  h("div",{style:{fontSize:13,fontWeight:800,
+                    color:r.net==null?C.muted:(r.net>=0?C.success:C.danger)}},
+                    r.net==null?"—":money(r.net)),
+                  // Reference only, same as Commi above — never folded into
+                  // NET itself. Comes straight from the Z-Reading drawer
+                  // count, already backed by the crew's required reason
+                  // (see Reports for the name + note behind each figure).
+                  r.cashVar?h("div",{style:{fontSize:10,
+                    color:r.cashVar>=0?C.success:C.danger}},
+                    "Cash "+(r.cashVar>=0?"over +":"short −")+money(Math.abs(r.cashVar))):null)
               );
             }),
             h("div",{style:{display:"grid",gridTemplateColumns:COLW,gap:8,
@@ -25153,8 +25221,13 @@ function App(){
                   "+VAT/2307 "+money(wTot.vat)):null),
               cell(wTot.anyValue?money(wTot.value):"—",
                 {fontWeight:800,color:C.info}),
-              cell(allNet?money(wTot.net):"—",
-                {fontWeight:900,color:allNet?(wTot.net>=0?C.success:C.danger):C.muted})),
+              h("div",{style:{textAlign:"right"}},
+                h("div",{style:{fontSize:13,fontWeight:900,
+                  color:allNet?(wTot.net>=0?C.success:C.danger):C.muted}},
+                  allNet?money(wTot.net):"—"),
+                wTot.cashVar?h("div",{style:{fontSize:10,
+                  color:wTot.cashVar>=0?C.success:C.danger}},
+                  "Cash "+(wTot.cashVar>=0?"over +":"short −")+money(Math.abs(wTot.cashVar))):null)),
             )),
 
             // ── COMPANY SUMMARY: tax, sinking fund, profit share ──
