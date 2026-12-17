@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-165500 -->
+<!-- BUILD:20261217-174500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -3318,11 +3318,16 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
   useEffect(()=>{
     if(!branchId)return;
     // no orderBy: that would need a composite index this project does not
-    // have, and the failure is silent — the history simply never loads
+    // have, and the failure is silent — the history simply never loads.
+    // Also no limit(): doc IDs are "branch_YYYY-MM-DD", so with no orderBy
+    // Firestore's default ascending-by-ID order means a limit here keeps
+    // the OLDEST days once the branch passes that count, not the newest —
+    // which is exactly what made the Opening Fund card show a stale prior
+    // closing (e.g. "From 2026-12-06") instead of the real most recent one.
+    // Sorted client-side below regardless, so nothing here depends on order.
     const q = query(
       collection(db,"cash_counts"),
-      where("branch","==",branchId),
-      limit(120)
+      where("branch","==",branchId)
     );
     const unsub = onSnapshot(q, snap=>{
       const all = snap.docs.map(d=>({...d.data(),_docId:d.id}))
@@ -11666,9 +11671,14 @@ function AnalyticsPage({orders,branchId,curBranch,user,db,showT,advances=[],inve
     let alive=true;
     (async()=>{
       try{
+        // No limit() — doc IDs are "branch_YYYY-MM-DD", so with no orderBy
+        // Firestore's default ascending-by-ID order means a limit here
+        // keeps the OLDEST rollups once a branch (or the company, for the
+        // _seeAll case) passes that count, not the newest. Same bug as the
+        // cash_counts queries elsewhere, same fix.
         const snap=await getDocs(_seeAll
-          ? query(collection(db,"daily_sales"),limit(3000))
-          : query(collection(db,"daily_sales"),where("branch","==",branchId),limit(400)));
+          ? query(collection(db,"daily_sales"))
+          : query(collection(db,"daily_sales"),where("branch","==",branchId)));
         if(alive)setRollups(snap.docs.map(d=>d.data()));
       }catch(e){ if(alive)setRollups([]); }
     })();
@@ -16135,9 +16145,17 @@ function App(){
 
     // Cash log
     try{
+      // Branch-scoped path has no limit(), unlike the owner path above it.
+      // cash_log IDs are auto-generated (addDoc), not date-based, so adding
+      // orderBy("timestamp","desc") here — to keep it symmetric with the
+      // owner query — would need a composite index this project doesn't
+      // have (a where on one field + orderBy on a different field). Same
+      // bug as cash_counts/daily_sales otherwise: a limit with no matching
+      // order doesn't keep "the most recent N", just whichever N Firestore's
+      // default order happens to return — removing it is the safe fix.
       const cq=isOwner
         ?query(collection(db,"cash_log"),orderBy("timestamp","desc"),limit(100))
-        :query(collection(db,"cash_log"),where("branch","==",bId),limit(200));
+        :query(collection(db,"cash_log"),where("branch","==",bId));
       unsubs.push(onSnapshot(cq,snap=>setCashLog(snap.docs.map(d=>({...d.data(),_docId:d.id}))),onErr("cash_log")));
     }catch(e){}
 
@@ -16151,11 +16169,25 @@ function App(){
       // judges every branch — so it needs everyone's counts, not just this
       // account's. A branch that counted but never pressed Close Day read as
       // if the crew had done nothing.
+      // No limit() on either branch of this query. With no orderBy (adding
+      // one here needs a composite index this project doesn't have — see
+      // the same note on the Cash Count page's own history query),
+      // Firestore's default order is ascending by document ID, and these
+      // doc IDs are "branch_YYYY-MM-DD" — so a limit here doesn't cap "the
+      // most recent N", it caps "whichever N sort first alphabetically",
+      // which is the OLDEST days for a single branch, or whichever branch
+      // prefixes sort first across all of them. Once a branch passes the
+      // limit's count, every day after that — including today — silently
+      // stops showing up as closed anywhere that reads this list. Confirmed
+      // this exact symptom on CT-WPAN (120 loaded, 0 ever closed) with a
+      // fresh Close & Print missing from the count. Both collections here
+      // are small (one doc per branch per day), so reading all of them
+      // instead of an arbitrary slice is safe.
       unsubs.push(onSnapshot(
         wideRollups
-          ? query(collection(db,"cash_counts"),where("date",">=",readFrom),limit(200))
+          ? query(collection(db,"cash_counts"),where("date",">=",readFrom))
           : query(collection(db,"cash_counts"),
-              where("branch","==",branchId),limit(120)),
+              where("branch","==",branchId)),
         snap=>setCashCounts(snap.docs.map(d=>({...d.data(),_docId:d.id}))),
         onErr("cash_counts")));
     }catch(e){}
@@ -16194,10 +16226,17 @@ function App(){
     // and commissary need every branch for the Reports archive, so load the
     // wider set once instead of one subscription per branch.
     try{
+      // No limit() on either branch — same doc-ID-ascending issue as
+      // cash_counts above: these IDs are "branch_YYYY-MM-DD" too, so a
+      // limit with no matching orderBy keeps the oldest rows, not the
+      // newest, once a branch (or the readFrom window) passes that count.
+      // This is the exact list zHistAll/Branch P&L reads "Close Day"
+      // records from, so this was very likely part of the earlier
+      // "0 matched" mystery there, not just the cash_counts side of it.
       unsubs.push(onSnapshot(
         wideRollups
-          ? query(collection(db,"daily_sales"),where("date",">=",readFrom),limit(400))
-          : query(collection(db,"daily_sales"),where("branch","==",bId),limit(120)),
+          ? query(collection(db,"daily_sales"),where("date",">=",readFrom))
+          : query(collection(db,"daily_sales"),where("branch","==",bId)),
         snap=>{
           const rows=snap.docs.map(d=>({...d.data(),_docId:d.id}));
           rows.sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
