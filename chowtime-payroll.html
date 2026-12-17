@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261216-141500 -->
+<!-- BUILD:20261217-120300 -->
 </head>
 <body>
 
@@ -1050,6 +1050,7 @@ tbody td{padding:9px 11px;}
     <img id="qr-view-img" style="width:100%;max-width:280px;border-radius:10px;border:1px solid var(--line);margin:10px 0;">
     <div id="qr-view-amount" style="display:none;background:#fff8e1;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;"></div>
     <div id="qr-view-details" style="font-size:13px;color:var(--muted);margin-bottom:14px;"></div>
+    <div id="qr-view-email" style="font-size:13px;margin-bottom:14px;"></div>
     <button class="btn btn-secondary" onclick="closeModal('qr-view-modal')">Close</button>
   </div>
 </div>
@@ -3633,6 +3634,11 @@ function showEmployeeQR(empId, netPay, periodLabel) {
   if (emp.gcash) details.push(`GCash: ${emp.gcash}`);
   if (emp.bank) details.push(`Bank: ${emp.bank}`);
   document.getElementById('qr-view-details').textContent = details.join('  •  ');
+  // Clickable so this can be tapped straight into an email app — same email
+  // field used for payslips (Employee 201 File / Email All).
+  document.getElementById('qr-view-email').innerHTML = emp.email
+    ? `✉️ <a href="mailto:${emp.email}" style="color:var(--brand);font-weight:700;">${emp.email}</a>`
+    : '';
   document.getElementById('qr-view-modal').style.display = 'block';
 }
 window.showEmployeeQR = showEmployeeQR;
