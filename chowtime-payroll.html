@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261217-120300 -->
+<!-- BUILD:20261217-132000 -->
 </head>
 <body>
 
@@ -433,7 +433,7 @@ tbody td{padding:9px 11px;}
           <th>Employee</th><th>Days</th><th>Basic Pay</th><th>OT Pay</th><th>ND Pay</th>
           <th>Holiday Pay</th><th>Sales Incentive</th><th>Commission</th><th>Tips</th>
           <th>GROSS</th><th>SSS</th><th>PHIC</th><th>Pag-Ibig</th>
-          <th>Tax</th><th>Loan Ded.</th><th>NET PAY</th><th>Status</th><th>QR</th>
+          <th>Tax</th><th>Loan Ded.</th><th>NET PAY</th><th>Status</th><th>QR</th><th>Payslip Confirm</th>
         </tr></thead>
         <tbody id="payroll-tbody"></tbody>
       </table>
@@ -3833,6 +3833,48 @@ function updateDTRSummary(periodKey, empId) {
 // ══════════════════════════════════════════════════════════
 //  PAYROLL
 // ══════════════════════════════════════════════════════════
+// Payslip Confirm/Comment status, per period — fetched once per period from
+// whichever Firebase project this tenant is on (window._fbDB), same idea as
+// Production's prodConfirmCache.
+let payConfirmCache = {};  // periodKey -> { empId -> record }
+let payConfirmLoaded = {}; // periodKey -> true once fetched
+async function loadPayConfirmCache(pKey){
+  if(!window._fbDB || !window._fbFns){ payConfirmLoaded[pKey]=true; return; }
+  try{
+    const {ref, get} = window._fbFns;
+    const snap = await get(ref(window._fbDB, 'payslipConfirm'));
+    const all = snap.exists() ? snap.val() : {};
+    const forPeriod = {};
+    Object.keys(all).forEach(k=>{
+      const rec = all[k];
+      if(rec && rec.cutoffKey===pKey) forPeriod[rec.staffId] = rec;
+    });
+    payConfirmCache[pKey] = forPeriod;
+  }catch(e){ console.warn('loadPayConfirmCache failed', e); }
+  payConfirmLoaded[pKey] = true;
+}
+function renderPayConfirmCell(pKey, empId){
+  if(!payConfirmLoaded[pKey]) return `<span style="color:var(--muted);font-size:11px;">loading…</span>`;
+  const rec = (payConfirmCache[pKey]||{})[empId];
+  if(!rec) return `<span style="color:var(--muted);font-size:11px;">Not yet sent</span>`;
+  if(rec.status==='confirmed')
+    return `<span style="color:var(--green);font-weight:700;">✅ Confirmed</span> <span style="color:var(--muted);font-size:11px;">(round ${rec.round})</span>`;
+  if(rec.status==='commented')
+    return `<span style="color:var(--red);font-weight:700;">💬 ${String(rec.comment||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}</span>`;
+  return `<span style="color:#E09400;font-weight:700;">⏳ Pending</span> <span style="color:var(--muted);font-size:11px;">(round ${rec.round})</span>`;
+}
+function payConfirmSummary(pKey, empIds){
+  if(!payConfirmLoaded[pKey]) return '';
+  const cache = payConfirmCache[pKey]||{};
+  const sent = empIds.filter(id=>cache[id]);
+  const confirmed = sent.filter(id=>cache[id].status==='confirmed');
+  const commented = sent.filter(id=>cache[id].status==='commented');
+  if(!sent.length) return '';
+  let msg = `📋 Payslip Confirm: ${confirmed.length} of ${sent.length} sent have confirmed`;
+  if(commented.length) msg += ` — ⚠️ ${commented.length} left a comment (see table above)`;
+  return `<div class="alert ${commented.length?'alert-warn':'alert-info'}" style="margin-top:8px;">${msg} — this is a reminder only, Release still works regardless.</div>`;
+}
+
 function computeAllPayroll() {
   const p = getPeriod();
   if (!p || !p.key) { setTimeout(computeAllPayroll, 500); return; }
@@ -3883,8 +3925,12 @@ function computeAllPayroll() {
         </select>
       </td>
       <td><button type="button" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;" onclick="showEmployeeQR('${r.id}', ${r.net}, '${String(p.label||p.key||'').replace(/'/g,"\\'")}')">📱 Show</button></td>
+      <td class="payConfirmCell" data-id="${r.id}">${renderPayConfirmCell(p.key, r.id)}</td>
     </tr>`;
-  }).join('')||'<tr><td colspan="18" style="text-align:center;padding:20px;color:var(--muted);">No employees.</td></tr>';
+  }).join('')||'<tr><td colspan="19" style="text-align:center;padding:20px;color:var(--muted);">No employees.</td></tr>';
+  if(!payConfirmLoaded[p.key]){
+    loadPayConfirmCache(p.key).then(()=>{ if(getPeriod().key===p.key) computeAllPayroll(); });
+  }
 }
 
 // ══════════════════════════════════════════════════════════
@@ -4781,6 +4827,7 @@ function renderPayrollReleaseBanner(){
       'Releasing freezes a snapshot of the numbers below and applies the scheduled loan deductions, ' +
       'both recorded in the ledger.</div>';
   }
+  el.innerHTML += payConfirmSummary(p.key, employees.filter(e=>e&&e.id).map(e=>e.id));
 }
 
 // ── Release payroll for the selected cut-off ────────────────
@@ -5857,7 +5904,52 @@ System-generated — Chowtime HRIS`;
   return {subject, body};
 }
 
-function emailPayslip() {
+/* ---------- PAYSLIP CONFIRM / COMMENT LOOP ----------
+   Mirrors the same feature in chowtime-production.html. Every time a
+   payslip email goes out (single or Email All), this writes one record to
+   payslipConfirm/<period>_<empId> — in whichever Firebase project THIS
+   tenant is currently connected to (window._fbDB), since Payroll is
+   multi-tenant — and returns a link to chowtime-payslip-confirm.html
+   carrying ?app=payroll&p=<tenant code> so the confirm page (no login,
+   same idea as the Kiosk) opens that SAME project. Sending again for the
+   same person/period (e.g. after fixing something they flagged) bumps
+   "round" and resets status to pending, so re-asking for confirmation
+   after a fix is just "send the payslip again." */
+function payslipConfirmKey(pKey, staffId){
+  return (pKey+'_'+staffId).replace(/[.#$\[\]\/]/g,'_');
+}
+async function writePayslipConfirmAndGetLink(staffId, staffName, pKey, snapshotText){
+  if(!window._fbDB || !window._fbFns) return null;
+  const {ref, get, set} = window._fbFns;
+  const key = payslipConfirmKey(pKey, staffId);
+  const path = 'payslipConfirm/'+key;
+  try{
+    const snap = await get(ref(window._fbDB, path));
+    const prev = snap.exists() ? snap.val() : null;
+    const round = prev ? (Number(prev.round)||0)+1 : 1;
+    const history = (prev && prev.history) ? prev.history.slice() : [];
+    if(prev && prev.status && prev.status!=='pending'){
+      history.push({round:prev.round, status:prev.status, comment:prev.comment||'', respondedAt:prev.respondedAt||null});
+    }
+    await set(ref(window._fbDB, path), {
+      app:'payroll', staffId, staffName, cutoffKey:pKey, cutoffLabel:getPeriodLabel(pKey),
+      round, status:'pending', comment:'', snapshotText,
+      sentAt:new Date().toISOString(), respondedAt:null, respondedRound:0, history
+    });
+    const tenantParam = (typeof TENANT_CODE!=='undefined' && TENANT_CODE) ? '&p='+encodeURIComponent(TENANT_CODE) : '';
+    return 'https://chowtime-hris.github.io/chowtime-hris/chowtime-payslip-confirm.html?app=payroll'+tenantParam+'&key='+encodeURIComponent(key);
+  }catch(e){
+    console.warn('payslipConfirm write failed', e);
+    return null;
+  }
+}
+function payslipEmailFooter(link){
+  return link
+    ? '\n\n---\nKung walang concern, i-click ang link para mag-Confirm — doon mo rin pwedeng iwan ang Comment kung may concern ka:\n'+link
+    : '';
+}
+
+async function emailPayslip() {
   const empId = document.getElementById('slip-emp').value;
   const emp   = employees.find(e => e.id === empId);
   if (!emp) return alert('Please select an employee first.');
@@ -5868,7 +5960,9 @@ function emailPayslip() {
   if (!email) return;
 
   const {subject, body} = buildPayslipEmailContent(emp, pKey);
-  window.open(`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank');
+  const link = await writePayslipConfirmAndGetLink(emp.id, emp.name, pKey, body);
+  const fullBody = body + payslipEmailFooter(link);
+  window.open(`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullBody)}`, '_blank');
   showToastAdmin && showToastAdmin(`📧 Email opened for ${emp.name}`);
 }
 window.emailPayslip = emailPayslip;
@@ -5916,14 +6010,16 @@ function renderEmailQueueStep() {
     <button class="btn btn-secondary" onclick="closeModal('email-all-modal')">✖ Stop</button>`;
 }
 
-function sendCurrentQueueItem() {
+async function sendCurrentQueueItem() {
   const emp  = emailQueue[emailQueueIdx];
   const pKey = document.getElementById('slip-period').value || getPeriod().key;
   const addrInput = document.getElementById('email-all-addr');
   const email = (addrInput && addrInput.value.trim()) || '';
   if (!email) { alert(`Walang email para kay ${emp.name}. Lagyan muna sa box o i-Skip.`); return; }
   const {subject, body} = buildPayslipEmailContent(emp, pKey);
-  window.open(`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank');
+  const link = await writePayslipConfirmAndGetLink(emp.id, emp.name, pKey, body);
+  const fullBody = body + payslipEmailFooter(link);
+  window.open(`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullBody)}`, '_blank');
   emailQueueStats.sent++;
   emailQueueIdx++;
   renderEmailQueueStep();

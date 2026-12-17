@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261217-115900 -->
+<!-- BUILD:20261217-131500 -->
 </head>
 <body>
 
@@ -2165,11 +2165,12 @@ function buildPayslipEmailLines(ck, d){
   lines.push('');
   lines.push(`Account: ${s.account||'—'}`);
   lines.push(`Total remaining balance (all deductions): ₱${fmt(currentBalance)}`);
-  lines.push('');
-  lines.push('---');
-  lines.push('If you have no concerns or questions about this payslip, please reply to this email');
-  lines.push('with a photo of your Bank/GCash QR code so we can process your payment.');
   const subject = `Chowtime Production Payslip — ${cutoffLabel(ck)}`;
+  // No footer here anymore — the Confirm/Comment link (or the old fallback
+  // instruction, if Firebase isn't reachable) is appended by the caller,
+  // once it knows whether writePayslipConfirmAndGetLink succeeded. This also
+  // keeps "body" here identical to what gets stored as the payslip snapshot
+  // the confirm page displays — no separate copy to keep in sync.
   const body = lines.join('\n');
   return {subject, body};
 }
@@ -2213,12 +2214,14 @@ function renderEmailAllStep(ck){
       <button class="btn ghost" id="emailAllStopBtn">✖ Stop</button>
     </div>
   </div>`;
-  document.getElementById('emailAllSendBtn').onclick = ()=>{
+  document.getElementById('emailAllSendBtn').onclick = async()=>{
     const addr = (document.getElementById('emailAllAddr').value||'').trim();
     if(!addr){ alert(`Walang email para kay ${s.name}. Lagyan muna o i-Skip.`); return; }
     const d = computePayslip(s.id, ck, 0, 0, 0);
     const {subject, body} = buildPayslipEmailLines(ck, d);
-    window.location.href = `mailto:${encodeURIComponent(addr)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    const link = await writePayslipConfirmAndGetLink(s.id, s.name, ck, body);
+    const fullBody = body + payslipEmailFooter(link);
+    window.location.href = `mailto:${encodeURIComponent(addr)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullBody)}`;
     prodEmailQueueStats.sent++;
     prodEmailQueueIdx++;
     renderEmailAllStep(ck);
@@ -2299,6 +2302,48 @@ function prodPayrollRows(ck){
 // full re-render) rebuilds the dropdown pointed at the same cutoff, instead
 // of silently snapping back to today's.
 let ppSelectedCutoff = null;
+
+// Payslip Confirm/Comment status, per cutoff — fetched once per cutoff
+// (Firebase doesn't push this live; the Payroll tab is only open while
+// someone's actually looking at it, so a one-time load + manual refresh is
+// enough and keeps this simple).
+let prodConfirmCache = {}; // cutoffKey -> { staffId -> record }
+let prodConfirmLoaded = {}; // cutoffKey -> true once fetched
+async function loadProdConfirmCache(ck){
+  if(!USE_FIREBASE || !DB) { prodConfirmLoaded[ck]=true; return; }
+  try{
+    const snap = await DB.ref('payslipConfirm').once('value');
+    const all = snap.exists() ? snap.val() : {};
+    const forCutoff = {};
+    Object.keys(all).forEach(k=>{
+      const rec = all[k];
+      if(rec && rec.cutoffKey===ck) forCutoff[rec.staffId] = rec;
+    });
+    prodConfirmCache[ck] = forCutoff;
+  }catch(e){ console.warn('loadProdConfirmCache failed', e); }
+  prodConfirmLoaded[ck] = true;
+}
+function renderConfirmCell(ck, staffId){
+  if(!prodConfirmLoaded[ck]) return `<span style="color:var(--muted);font-size:11px;">loading…</span>`;
+  const rec = (prodConfirmCache[ck]||{})[staffId];
+  if(!rec) return `<span style="color:var(--muted);font-size:11px;">Not yet sent</span>`;
+  if(rec.status==='confirmed')
+    return `<span style="color:var(--good);font-weight:700;">✅ Confirmed</span> <span style="color:var(--muted);font-size:11px;">(round ${rec.round})</span>`;
+  if(rec.status==='commented')
+    return `<span style="color:var(--bad);font-weight:700;">💬 ${String(rec.comment||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}</span>`;
+  return `<span style="color:#E09400;font-weight:700;">⏳ Pending</span> <span style="color:var(--muted);font-size:11px;">(round ${rec.round})</span>`;
+}
+function prodConfirmSummary(ck, staffIds){
+  if(!prodConfirmLoaded[ck]) return '';
+  const cache = prodConfirmCache[ck]||{};
+  const sent = staffIds.filter(id=>cache[id]);
+  const confirmed = sent.filter(id=>cache[id].status==='confirmed');
+  const commented = sent.filter(id=>cache[id].status==='commented');
+  if(!sent.length) return '';
+  let msg = `📋 Payslip Confirm: ${confirmed.length} of ${sent.length} sent have confirmed`;
+  if(commented.length) msg += ` — ⚠️ ${commented.length} left a comment (see table above)`;
+  return `<div class="msg ${commented.length?'warn':'info'}" style="margin-top:8px;">${msg} — this is a reminder only, Release still works regardless.</div>`;
+}
 function renderProdPayroll(main){
   const keys = allCutoffKeysWithData();
   if(!keys.includes(cutoffKeyFor(todayISO()))) keys.unshift(cutoffKeyFor(todayISO()));
@@ -2318,7 +2363,7 @@ function renderProdPayroll(main){
     <div id="ppReleaseBanner"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Staff</th><th>Basic Rate</th><th>Days</th><th>Gross</th><th>Deductions</th><th>Net Pay</th><th>Status</th><th>QR</th></tr></thead>
+        <thead><tr><th>Staff</th><th>Basic Rate</th><th>Days</th><th>Gross</th><th>Deductions</th><th>Net Pay</th><th>Status</th><th>QR</th><th>Payslip Confirm</th></tr></thead>
         <tbody id="ppBody"></tbody>
       </table>
     </div>
@@ -2348,8 +2393,9 @@ function renderProdPayroll(main){
           </select>
         </td>
         <td><button type="button" class="btn ghost sm" onclick="showStaffQR('${r.id}', ${r.net}, '${String(cutoffLabel(ck)||'').replace(/'/g,"\\'")}')">📱 Show</button></td>
+        <td class="ppConfirmCell" data-id="${r.id}">${renderConfirmCell(ck, r.id)}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="8" class="empty">No staff.</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="empty">No staff.</td></tr>`;
     document.querySelectorAll('.ppBasicRate').forEach(inp=>{
       inp.onchange = ()=>{
         const sid = inp.dataset.id;
@@ -2367,6 +2413,10 @@ function renderProdPayroll(main){
       banner.innerHTML = `<div class="msg info">Released ${new Date(rel.releasedAt).toLocaleString('en-PH')}. ${relRows.length} staff, ₱${fmt(relTotal)} net. The table above is recomputed live — the released snapshot is kept unchanged.</div>`;
     } else {
       banner.innerHTML = '';
+    }
+    banner.innerHTML += prodConfirmSummary(ck, rows.map(r=>r.id));
+    if(!prodConfirmLoaded[ck]){
+      loadProdConfirmCache(ck).then(()=>{ if(csel.value===ck) refresh(); });
     }
   }
   csel.onchange = refresh;
@@ -2625,13 +2675,15 @@ function renderPayslip(main){
       <div id="feedStatus" class="msg info no-print" style="display:none;margin-top:10px"></div>
     </div>`;
 
-    document.getElementById('emailBtn').onclick = ()=>{
+    document.getElementById('emailBtn').onclick = async()=>{
       if(!s.email){
         alert(`No email on file for ${s.name}. Add one in the Staff & Rates tab (tap "Edit" next to their name), then try again.`);
         return;
       }
       const {subject, body} = buildPayslipEmailLines(ck, d);
-      window.location.href = `mailto:${encodeURIComponent(s.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      const link = await writePayslipConfirmAndGetLink(sid, s.name, ck, body);
+      const fullBody = body + payslipEmailFooter(link);
+      window.location.href = `mailto:${encodeURIComponent(s.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullBody)}`;
     };
 
     document.getElementById('pushFeedBtn').onclick = ()=>{
@@ -2672,6 +2724,49 @@ function pushToHrisFeed(staffId, cutoffKey, payload){
       statusEl.className='msg err no-print';
       statusEl.textContent = 'Could not send: '+err.message;
     });
+}
+
+/* ---------- PAYSLIP CONFIRM / COMMENT LOOP ----------
+   Every time a payslip email goes out (single Email button, or Email All),
+   this writes one record to payslipConfirm/<cutoff>_<staffId> and returns a
+   link to chowtime-payslip-confirm.html pointed at it. That page (no login,
+   same idea as the attendance Kiosk) shows the staff member the exact text
+   that was emailed and lets them tap "Confirm" or leave a "Comment".
+   Sending again for the same person/cutoff (e.g. after fixing something
+   they flagged) bumps "round" and resets status to pending — so asking
+   again for confirmation after a fix is just "send the payslip again," not
+   a separate workflow. The PREVIOUS round's status/comment, if any, is kept
+   in history so nothing is lost. */
+function payslipConfirmKey(ck, staffId){
+  return (ck+'_'+staffId).replace(/[.#$\[\]\/]/g,'_');
+}
+async function writePayslipConfirmAndGetLink(staffId, staffName, ck, snapshotText){
+  if(!USE_FIREBASE || !DB) return null;
+  const key = payslipConfirmKey(ck, staffId);
+  const path = 'payslipConfirm/'+key;
+  try{
+    const snap = await DB.ref(path).once('value');
+    const prev = snap.exists() ? snap.val() : null;
+    const round = prev ? (Number(prev.round)||0)+1 : 1;
+    const history = (prev && prev.history) ? prev.history.slice() : [];
+    if(prev && prev.status && prev.status!=='pending'){
+      history.push({round:prev.round, status:prev.status, comment:prev.comment||'', respondedAt:prev.respondedAt||null});
+    }
+    await DB.ref(path).set({
+      app:'production', staffId, staffName, cutoffKey:ck, cutoffLabel:cutoffLabel(ck),
+      round, status:'pending', comment:'', snapshotText,
+      sentAt:new Date().toISOString(), respondedAt:null, respondedRound:0, history
+    });
+    return 'https://chowtime-hris.github.io/chowtime-hris/chowtime-payslip-confirm.html?app=production&key='+encodeURIComponent(key);
+  }catch(e){
+    console.warn('payslipConfirm write failed', e);
+    return null;
+  }
+}
+function payslipEmailFooter(link){
+  return link
+    ? '\n\n---\nKung walang concern, i-click ang link para mag-Confirm — doon mo rin pwedeng iwan ang Comment kung may concern ka:\n'+link
+    : '\n\n---\nIf you have no concerns or questions about this payslip, please reply to this email\nwith a photo of your Bank/GCash QR code so we can process your payment.';
 }
 
 /* ---------- 13TH MONTH PAY ---------- */
