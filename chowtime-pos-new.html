@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-024500 -->
+<!-- BUILD:20261217-085500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -16141,7 +16141,7 @@ function App(){
         // why. Surfaced here (persistently, not just a toast) since there's
         // no dev console to check on a tablet.
         err=>{
-          console.error("daily_sales query failed:",err);
+          reportFailure("daily_sales",err);
           const msg=String(err&&err.message||"query failed");
           setZHistAllErr(msg);
           showT("Reports data: "+msg.slice(0,100),"err");
@@ -19492,10 +19492,19 @@ function App(){
           // named here explicitly since Dashboard is the first thing an
           // owner sees on opening the app, not something to go looking for.
           const _cvYest=(function(){const d=new Date();d.setDate(d.getDate()-1);return localDate(d);})();
+          // Reads cash_counts directly instead of daily_sales/zHistAll — the
+          // Z-Reading "Close Day" step that daily_sales depends on has been
+          // failing to actually persist (confirmed empty on Reports even
+          // after a backfill reported writes), so this alert, which only
+          // ever needed the drawer-count record itself, no longer waits on
+          // that broken pipeline. Checks today and yesterday so a late
+          // same-day close still gets caught.
           const cashVarianceAlerts=branches.map(b=>{
-            const zY=(zHistAll||[]).find(r=>r.branch===b.id&&r.date===_cvYest);
-            return (zY&&Math.abs(Number(zY.shortOver)||0)>=50)
-              ? {branch:b,amt:Number(zY.shortOver)||0} : null;
+            const closes=(cashCounts||[]).filter(c=>c.branch===b.id&&c.isClosing
+              &&(c.date===localDate()||c.date===_cvYest));
+            const latest=closes.sort((x,y)=>String(y.date||"").localeCompare(String(x.date||"")))[0];
+            return (latest&&Math.abs(Number(latest.variance)||0)>=50)
+              ? {branch:b,amt:Number(latest.variance)||0,date:latest.date} : null;
           }).filter(Boolean);
 
           // Auto-close (the app rolling up a day the crew forgot to close,
@@ -19553,11 +19562,11 @@ function App(){
               h("span",{style:{fontSize:16}},"⚠️"),
               h("div",{style:{fontSize:13,fontWeight:800,color:"#C62828"}},
                 cashVarianceAlerts.length+" branch"+(cashVarianceAlerts.length>1?"es":"")
-                  +" with a ₱50+ cash variance (yesterday, "+_cvYest+")")),
+                  +" with a ₱50+ cash variance (today or yesterday)")),
             cashVarianceAlerts.map(a=>h("div",{key:a.branch.id,
               style:{display:"flex",justifyContent:"space-between",
                 fontSize:13,padding:"4px 0",borderTop:"1px solid #FFCDD2"}},
-              h("span",null,a.branch.full),
+              h("span",null,a.branch.full+" — "+a.date),
               h("span",{style:{fontWeight:800,color:"#C62828"}},
                 (a.amt>=0?"+":"−")+"₱"+peso(Math.abs(a.amt))
                 +(a.amt>=0?" over":" short")))),
@@ -22316,15 +22325,24 @@ function App(){
                       +"This will take a moment. Continue?"))return;
                     setBfBusy(true);setBfLog({total:days.length,done:0,written:0,traded:0});
                     const ids=branches.map(b=>b.id);
-                    let written=0,traded=0,done=0;
+                    let written=0,traded=0,done=0,errs=[];
                     for(const d of days){
                       const r=await rollupDateAllBranches(db,d,ids,
                         (companySettings&&companySettings.vatMode)||"vat",user.name);
                       written+=r.written;traded+=r.traded;done++;
-                      setBfLog({total:days.length,done:done,written:written,traded:traded});
+                      // r.error used to be computed and thrown away — a date
+                      // that failed partway through (permission denied mid-
+                      // branch-loop, say) looked identical to one that simply
+                      // had no sales, and the written/traded counts above
+                      // could look fine while actually being an undercount.
+                      if(r.error){ errs.push(d+": "+r.error); reportFailure("backfill",{message:d+": "+r.error}); }
+                      setBfLog({total:days.length,done:done,written:written,traded:traded,errors:errs});
                     }
                     setBfBusy(false);
-                    showT("Backfill done · "+written+" records ("+traded+" with sales)","ok");
+                    showT(errs.length
+                      ? ("Backfill: "+written+" written, but "+errs.length+" date(s) hit an error — see below")
+                      : ("Backfill done · "+written+" records ("+traded+" with sales)"),
+                      errs.length?"err":"ok");
                   },
                   disabled:bfBusy||!bfFrom,
                   style:{padding:"9px 16px",borderRadius:8,border:"none",
@@ -22367,7 +22385,13 @@ function App(){
                 h("div",{style:{fontSize:13,color:C.text}},
                   bfLog.done+" / "+bfLog.total+" days  ·  "+
                   bfLog.written+" records written  ·  "+
-                  bfLog.traded+" days with sales")
+                  bfLog.traded+" days with sales"),
+                bfLog.errors&&bfLog.errors.length>0&&h("div",{style:{marginTop:8,
+                  padding:"8px 10px",background:"#FFEBEE",border:"1px solid #FFCDD2",
+                  borderRadius:7,fontSize:12,color:"#C62828"}},
+                  h("b",null,bfLog.errors.length+" date(s) with an error:"),
+                  bfLog.errors.slice(0,10).map((e,i)=>h("div",{key:i,
+                    style:{marginTop:3}},e)))
               )
             )
           );
@@ -24795,15 +24819,17 @@ function App(){
               *100)/100;
             // Cash Short/Over — reference only, same treatment as Commi
             // Income above: shown on the statement, never folded into NET
-            // INCOME itself. It comes from the Z-Reading's drawer count
-            // (daily_sales.shortOver), not from orders, so it can't be
-            // double-counted against anything else on this page; it also
-            // already carries the crew's required reason (see Reports).
-            const bCashVar=Math.round((zHistAll||[])
-              .filter(function(r){return r.branch===bid
+            // INCOME itself. Reads cash_counts directly (the drawer count
+            // itself, isClosing:true) rather than daily_sales.shortOver —
+            // the Z-Reading "Close Day" step that daily_sales depends on has
+            // not been reliably persisting, so this reads the one place the
+            // number is guaranteed to already live, with no extra step in
+            // between.
+            const bCashVar=Math.round((cashCounts||[])
+              .filter(function(r){return r.branch===bid&&r.isClosing
                 &&String(r.date||"")>=R.from&&String(r.date||"")<=R.to
-                &&r.shortOver!==undefined;})
-              .reduce(function(a,r){return a+(Number(r.shortOver)||0);},0)*100)/100;
+                &&r.variance!==undefined;})
+              .reduce(function(a,r){return a+(Number(r.variance)||0);},0)*100)/100;
             return {b:b,sales:bSales,gross:bGross,disc:bDisc,
               exp:bExpDaily+bExpFixed,expDaily:bExpDaily,expFixed:bExpFixed,
               ca:bCA,vat:bVatMarkup,po:bPO,commi:bCommi,cashVar:bCashVar,txns:bOrders.length,
