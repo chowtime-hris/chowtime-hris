@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-102800 -->
+<!-- BUILD:20261217-165500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -3517,6 +3517,7 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
       showT(amending?"Amendment saved ✓"
         :(isClosing?"Saved! ₱"+peso(closingBalance)+" carried over. Ngayon, pumunta sa Z-Reading at i-click ang 'Close Day' para makumpleto ✓"
           :"Cash count saved ✓"),isClosing?"warn":"ok");
+      return true;
     }catch(e){showT("Save failed","err");console.error(e);}
   };
 
@@ -3835,7 +3836,13 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
             h("div",{style:{fontSize:13,fontWeight:700,color:openingFund>0?C.success:"#795548"}},
             openingSource==="logged"?"Opening Fund (recorded today)":"Yesterday's Closing Balance → Today's Opening Fund"),
             h("div",{style:{fontSize:18,fontWeight:900,color:openingFund>0?C.success:C.muted}},"₱"+peso(openingFund)),
-            h("div",{style:{fontSize:12,color:C.muted}},prevRecord?"From "+prevRecord.date+" closing":"No previous record — set manually if needed")
+            // This caption describes where the CARRIED balance came from. It
+            // must not show once a fresh Opening Fund entry exists for today
+            // ("logged") — that number has nothing to do with the old prior
+            // closing, and showing both together read as a contradiction
+            // ("recorded today" next to "From Dec 6 closing"), which is what
+            // was confusing crew at closing time.
+            openingSource==="carried"&&h("div",{style:{fontSize:12,color:C.muted}},prevRecord?"From "+prevRecord.date+" closing":"No previous record — set manually if needed")
           ),
           h("div",{style:{fontSize:24}},openingFund>0?"✅":"📭")
         ),
@@ -4271,7 +4278,41 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
                   fontWeight:800,fontSize:14,background:C.primary,
                   cursor:"pointer"}},"Next → Review");
             return h("button",{disabled:!closeReady,
-              onClick:()=>{ if(!closeReady)return; saveCashCount(true); if(!amending)printCount(true); },
+              onClick:onceClick(async()=>{
+                if(!closeReady)return;
+                const ok = await saveCashCount(true);
+                if(ok && !amending){
+                  printCount(true);
+                  // Closing the drawer here used to leave a SECOND, separate
+                  // step (Z-Reading → Close Day) for Branch Overview/Reports/
+                  // P&L to ever see this day — crew routinely stopped after
+                  // this button, so the branch quietly never showed up there.
+                  // Folding Close Day in here removes that second step. Only
+                  // for a fresh close, never an amendment — an already-closed
+                  // day has its own deliberate "Recompute" flow in Z-Reading
+                  // that preserves amendment history, and must not be
+                  // silently re-run from here.
+                  const vatMode = (companySettings&&companySettings.vatMode)||"vat";
+                  const r = await rollupDay(db, branchId, today, vatMode,
+                    (counterName||"").trim()||user.name);
+                  // rollupDay() also returns null for a genuinely empty day
+                  // (no orders, no cash movement) — not a failure, nothing to
+                  // close. Only warn when today actually had activity that
+                  // should have produced a record.
+                  const hadActivity = totalCash>0 || todaySales>0 || cashIn>0
+                    || cashOut>0 || todayExpenses>0;
+                  if(r){
+                    showT("Z-Reading closed din ✓ "+r.txns+" txns · ₱"+peso(r.net)+" net","ok");
+                  } else if(hadActivity){
+                    // Silent failure would leave the branch invisible in P&L
+                    // again with no clue why — same gap as before, just
+                    // moved. Say it plainly and point to the manual fallback.
+                    showT("Na-save ang drawer, pero hindi na-close ang Z-Reading — "
+                      +"pumunta sa Z-Reading at i-click ang 'Close Day' para makumpleto","warn");
+                  }
+                }
+                return ok;
+              }),
               style:{padding:"11px",borderRadius:9,border:"none",color:"#fff",
                 fontWeight:800,fontSize:14,
                 background:closeReady?`linear-gradient(135deg,${C.primary},${C.dark})`:"#C8C8C8",
@@ -7065,6 +7106,30 @@ function localDate(d){
   return x.getFullYear()+"-"+
     String(x.getMonth()+1).padStart(2,"0")+"-"+
     String(x.getDate()).padStart(2,"0");
+}
+
+// Guards a Save/Submit button against a fast double-tap creating a
+// duplicate record. It disables the actual DOM button the instant it's
+// pressed (not waiting for a re-render, which a second tap can beat). The
+// wrapped function must `return true` at its success point — any other
+// outcome (a validation early-return, a caught error) re-enables the
+// button so the person can fix something and retry. On a true success it's
+// left disabled; by then the surrounding modal/step has normally already
+// closed or moved on, so there's nothing left to click anyway. Wrap any
+// onClick that writes to Firestore/RTDB with this:
+// onClick: onceClick(async(e)=>{ ...; return true; }).
+function onceClick(fn){
+  return async function(e){
+    const btn = e && (e.currentTarget||e.target);
+    if(btn && btn.disabled) return;
+    if(btn) btn.disabled = true;
+    let ok = false;
+    try{
+      ok = await fn(e);
+    }finally{
+      if(!ok && btn) btn.disabled = false;
+    }
+  };
 }
 
 // ─── HOW-TO GUIDES ────────────────────────────────────────
@@ -17131,6 +17196,7 @@ function App(){
       setChkDiscTargets([]);setChkToTargets([]);setChkDiscPct("");
       setModal(null);setCartOpen(false);
       showT("On hold ✓ — see ⏸ Held");
+      return true;
     }catch(e){
       console.error("Hold failed:",e);
       showT("Hold failed: "+((e&&e.message)||e||"unknown").toString().slice(0,80),"err");
@@ -18598,11 +18664,11 @@ function App(){
         // Hold vs cancel — same row so the safe option is as easy to reach
         chkStep===1&&h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:8}},
           h("button",{
-            onClick:()=>{
+            onClick:onceClick(async()=>{
               const lbl=prompt("Name or label for this held order (e.g. Table 5, Juan):",chkCust||chkTable||"");
               if(lbl===null)return; // cancelled — don't hold
-              holdOrder(lbl.trim());
-            },
+              return await holdOrder(lbl.trim());
+            }),
             style:{padding:"9px",background:"#fff",border:"1px solid #D0D0D0",
               borderRadius:8,color:C.primary,fontSize:14,fontWeight:700,cursor:"pointer"}},
             "⏸ Hold Order"),
@@ -22893,7 +22959,7 @@ function App(){
                   border:"1px solid #FFE082",borderRadius:8,padding:"8px 10px",
                   lineHeight:1.45}},
                   "The matching Cash Out will follow the new amount, so the cash count stays consistent."),
-                h("button",{onClick:async()=>{
+                h("button",{onClick:onceClick(async()=>{
                     const amt=parseFloat(editExp.amount)||0;
                     if(!editExp.desc||amt<=0){showT("Missing details","warn");return;}
                     try{
@@ -22907,14 +22973,15 @@ function App(){
                           +" \u2192 \u20B1"+peso(amt)});
                       showT("Expense updated \u2713");
                       setEditExp(null);
+                      return true;
                     }catch(er){
                       showT("Failed: "+String(er&&er.message||er).slice(0,60),"err");
                     }
-                  },
+                  }),
                   style:{padding:"10px",background:C.primary,border:"none",
                     borderRadius:8,color:"#fff",fontWeight:800,fontSize:13,
                     cursor:"pointer"}},"\uD83D\uDCBE I-save"),
-                h("button",{onClick:async()=>{
+                h("button",{onClick:onceClick(async()=>{
                     if(!confirm("Delete this expense? The amount will go back into the cash count drawer."))return;
                     try{
                       await deleteDoc(doc(db,"expenses",editExp._docId));
@@ -22927,10 +22994,11 @@ function App(){
                         user.name,{note:"isinumite ni "+(editExp.by||"—")});
                       showT("Expense deleted","warn");
                       setEditExp(null);
+                      return true;
                     }catch(er){
                       showT("Failed: "+String(er&&er.message||er).slice(0,60),"err");
                     }
-                  },
+                  }),
                   style:{padding:"9px",background:"#fff",
                     border:"1px solid "+C.border,borderRadius:8,
                     color:C.danger,fontWeight:700,fontSize:13,
@@ -22961,7 +23029,7 @@ function App(){
                   lineHeight:1.45}},
                   h("b",null,"This comes out of the cash drawer."),
                   " Every expense is money that left, so it is taken off Expected Cash in the cash count and in the Z-Reading."),
-                h("button",{onClick:async()=>{
+                h("button",{onClick:onceClick(async()=>{
                   if(!newExp.desc||!newExp.amount){showT("Fill all fields","warn");return;}
                   const _amt=parseFloat(newExp.amount)||0;
                   const _date=newExp.date||localDate();
@@ -22980,7 +23048,8 @@ function App(){
                     branch:branchId,amount:_amt},"expense_created",user.name,{});
                   setNewExp({cat:"Utilities",desc:"",amount:"",date:""});setModal(null);
                   showT("Expense recorded \u00B7 \u20B1"+peso(_amt)+" Cash Out");
-                },style:{padding:"10px",background:`linear-gradient(135deg,${C.primary},${C.dark})`,border:"none",borderRadius:8,color:"#fff",fontWeight:700,cursor:"pointer"}},"Save Expense")
+                  return true;
+                }),style:{padding:"10px",background:`linear-gradient(135deg,${C.primary},${C.dark})`,border:"none",borderRadius:8,color:"#fff",fontWeight:700,cursor:"pointer"}},"Save Expense")
               )
             )
           )
@@ -23032,12 +23101,13 @@ function App(){
                     "✓ This will count as Opening Fund in Z-Reading and Cash Count")
                 ),
                 h("div",null,h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,marginBottom:4,letterSpacing:1}},"AMOUNT (₱)"),h("input",{type:"number",onFocus:e=>e.target.select(),value:newCash.amount,onChange:e=>setNewCash(p=>({...p,amount:e.target.value})),placeholder:"0.00",style:{width:"100%",padding:"8px",border:"1px solid "+C.border,borderRadius:7,fontSize:14,fontWeight:700,outline:"none",boxSizing:"border-box"}})),
-                h("button",{onClick:async()=>{
+                h("button",{onClick:onceClick(async()=>{
                   if(!newCash.desc||!newCash.amount){showT("Fill all fields","warn");return;}
                   const now=new Date();
                   await addDoc(collection(db,"cash_log"),{type:newCash.type,branch:branchId,desc:newCash.desc,amount:parseFloat(newCash.amount),time:now.toLocaleTimeString("en-PH",{hour:"2-digit",minute:"2-digit"}),date:localDate(now),by:user.name,timestamp:serverTimestamp(),at:serverTimestamp()});
                   setNewCash({type:"in",desc:"",amount:""});setModal(null);showT("Cash "+newCash.type+" recorded!");
-                },style:{padding:"10px",background:`linear-gradient(135deg,${C.primary},${C.dark})`,border:"none",borderRadius:8,color:"#fff",fontWeight:700,cursor:"pointer"}},"Save")
+                  return true;
+                }),style:{padding:"10px",background:`linear-gradient(135deg,${C.primary},${C.dark})`,border:"none",borderRadius:8,color:"#fff",fontWeight:700,cursor:"pointer"}},"Save")
               )
             )
           )
@@ -25451,7 +25521,7 @@ function App(){
                   // tell "zero/no data" apart from "a real number that isn't
                   // rendering." Remove once the cashVar display is confirmed.
                   h("div",{style:{fontSize:9,color:"#999"}},
-                    "[dbg: "+r.cashVarN+" matched, raw="+r.cashVar+"]"))
+                    "[dbg: id="+r.b.id+", "+r.cashVarN+" matched, raw="+r.cashVar+"]"))
               );
             }),
             h("div",{style:{display:"grid",gridTemplateColumns:COLW,gap:8,
