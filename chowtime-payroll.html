@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261217-132000 -->
+<!-- BUILD:20261217-140500 -->
 </head>
 <body>
 
@@ -5936,7 +5936,11 @@ async function writePayslipConfirmAndGetLink(staffId, staffName, pKey, snapshotT
       round, status:'pending', comment:'', snapshotText,
       sentAt:new Date().toISOString(), respondedAt:null, respondedRound:0, history
     });
-    const tenantParam = (typeof TENANT_CODE!=='undefined' && TENANT_CODE) ? '&p='+encodeURIComponent(TENANT_CODE) : '';
+    // window._tenantCode (not the bare TENANT_CODE identifier) — that const
+    // lives in the later <script type="module"> block and isn't visible
+    // from this classic <script> block. See the window._tenantCode comment
+    // where TENANT_CODE is declared.
+    const tenantParam = window._tenantCode ? '&p='+encodeURIComponent(window._tenantCode) : '';
     return 'https://chowtime-hris.github.io/chowtime-hris/chowtime-payslip-confirm.html?app=payroll'+tenantParam+'&key='+encodeURIComponent(key);
   }catch(e){
     console.warn('payslipConfirm write failed', e);
@@ -6354,6 +6358,13 @@ async function ctUnlock(cfg){
 
 const TENANT_CODE = (new URLSearchParams(location.search).get('p')||'').trim().toLowerCase();
 const TENANT = TENANT_CODE ? TENANTS[TENANT_CODE] : MAIN_FB_CFG;
+// Exposed on window because writePayslipConfirmAndGetLink() (Payslip
+// Confirm/Comment feature) lives in the earlier, non-module <script> block
+// above — a plain module-scoped const like TENANT_CODE does NOT reach that
+// block, only window does. Without this, every confirm link would silently
+// omit ?p=<tenant>, so a franchise's confirm page would misconnect to the
+// Main project instead of that franchise's own.
+window._tenantCode = TENANT_CODE;
 if(TENANT_CODE && !TENANT){
   document.addEventListener('DOMContentLoaded',()=>{
     document.body.innerHTML =
