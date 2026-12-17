@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-023500 -->
+<!-- BUILD:20261217-024500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -15523,6 +15523,9 @@ function App(){
   const [bfLog,setBfLog]=useState(null);
   const [zHist,setZHist]=useState([]);                   // saved daily_sales (this branch)
   const [zHistAll,setZHistAll]=useState([]);             // every branch, for Reports
+  // Persistent (not a fading toast) — so a failed daily_sales load can
+  // actually be read and screenshotted on a tablet with no dev console.
+  const [zHistAllErr,setZHistAllErr]=useState(null);
   const [invView,setInvView]=useState("");               // "" = Main; else a branch id
   const [invViewData,setInvViewData]=useState([]);        // that branch's stock
   const [copyMinFrom,setCopyMinFrom]=useState("");        // source branch for "copy low stock meter"
@@ -16131,14 +16134,17 @@ function App(){
           rows.sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
           setZHistAll(rows);
           setZHist(rows.filter(r=>r.branch===bId));
+          setZHistAllErr(null);
         },
         // Was a silent no-op — a failed query (missing index, denied rule)
         // left zHistAll stuck at [] forever with nothing on screen saying
-        // why. Surfaced here since there's no dev console to check on a
-        // tablet.
+        // why. Surfaced here (persistently, not just a toast) since there's
+        // no dev console to check on a tablet.
         err=>{
           console.error("daily_sales query failed:",err);
-          showT("Reports data: "+String(err&&err.message||"query failed").slice(0,100),"err");
+          const msg=String(err&&err.message||"query failed");
+          setZHistAllErr(msg);
+          showT("Reports data: "+msg.slice(0,100),"err");
         }));
     }catch(e){}
 
@@ -21586,6 +21592,9 @@ function App(){
             // excluded everything."
             h("div",{style:{fontSize:11,color:C.muted,marginBottom:6}},
               "("+zHistAll.length+" record"+(zHistAll.length===1?"":"s")+" loaded total, before filters)"),
+            zHistAllErr&&h("div",{style:{background:"#FFEBEE",border:"1px solid #FFCDD2",
+              borderRadius:10,padding:"10px 13px",marginBottom:10,fontSize:13,color:"#C62828"}},
+              h("b",null,"⚠️ Hindi na-load ang mga saved record: "),zHistAllErr),
 
             h("div",{style:{background:"#fff",border:"1px solid "+C.border,
               borderRadius:12,padding:"11px 13px",marginBottom:12}},
