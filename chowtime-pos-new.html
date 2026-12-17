@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-102500 -->
+<!-- BUILD:20261217-102800 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -3705,19 +3705,15 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
           style:{padding:"7px 13px",background:"#fff",border:"1px solid "+C.border,borderRadius:8,fontSize:13,cursor:"pointer"}},
           showHistory?"← Current Count":"📅 History"),
         !showHistory&&h("button",{onClick:()=>printCount(amending?true:false),
-          style:{padding:"7px 13px",background:"#fff",border:"1px solid "+C.border,borderRadius:8,fontSize:13,cursor:"pointer"}},"🖨️ Print"),
-        // The plain "Save" (no close) shortcut used to sit right here — removed.
-        // It let a branch re-save the drawer indefinitely without ever
-        // actually closing the day, which is exactly what left some
-        // branches' cash_counts with zero closed records ever, despite
-        // dozens of saves: Reports/P&L/the Dashboard alert all read off the
-        // CLOSED record, so a branch that only ever "Saved" never showed up
-        // anywhere, with no error to say why. One button now — it always
-        // closes, same as "Close Store" below.
-        !showHistory&&h("button",{disabled:!closeReady,
-          title:!closeReady?"Kumpletuhin muna sa 'SINO ANG BUMILANG'"+(amending?", NOTES, at DAHILAN NG AMEND":" at NOTES (kung may short/over)")+" bago mag-save.":"",
-          onClick:()=>{ if(!closeReady)return; saveCashCount(true); },
-          style:{padding:"7px 13px",background:closeReady?`linear-gradient(135deg,${C.primary},${C.dark})`:"#C8C8C8",border:"none",borderRadius:8,color:"#fff",fontSize:13,fontWeight:700,cursor:closeReady?"pointer":"not-allowed"}},amending?"💾 Save Amendment":"🏁 Close Store")
+          style:{padding:"7px 13px",background:"#fff",border:"1px solid "+C.border,borderRadius:8,fontSize:13,cursor:"pointer"}},"🖨️ Print")
+        // The header used to have its own "Close Store"/"Save Amendment"
+        // shortcut right here, doing the same save-and-close as Step 4's
+        // button below but WITHOUT printing. Two buttons that both closed
+        // the day, one silently skipping the receipt, was its own kind of
+        // "which one do I press" confusion — crew reach Step 4 through the
+        // wizard anyway, so that's the one button now. Removed, not just
+        // hidden: with the plain Save gone too (see above), the ONLY way to
+        // close the drawer from anywhere in this page is Step 4's button.
       )
     ),
 
