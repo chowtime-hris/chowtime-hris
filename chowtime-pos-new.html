@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-092000 -->
+<!-- BUILD:20261217-093500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -24837,14 +24837,16 @@ function App(){
             // not been reliably persisting, so this reads the one place the
             // number is guaranteed to already live, with no extra step in
             // between.
-            const bCashVar=Math.round((cashCounts||[])
+            const bCashVarMatches=(cashCounts||[])
               .filter(function(r){return r.branch===bid&&r.isClosing
                 &&String(r.date||"")>=R.from&&String(r.date||"")<=R.to
-                &&r.variance!==undefined;})
+                &&r.variance!==undefined;});
+            const bCashVar=Math.round(bCashVarMatches
               .reduce(function(a,r){return a+(Number(r.variance)||0);},0)*100)/100;
             return {b:b,sales:bSales,gross:bGross,disc:bDisc,
               exp:bExpDaily+bExpFixed,expDaily:bExpDaily,expFixed:bExpFixed,
-              ca:bCA,vat:bVatMarkup,po:bPO,commi:bCommi,cashVar:bCashVar,txns:bOrders.length,
+              ca:bCA,vat:bVatMarkup,po:bPO,commi:bCommi,cashVar:bCashVar,
+              cashVarN:bCashVarMatches.length,txns:bOrders.length,
               cogs:bCogs,cogsFromMove:bMoveCogs!=null,
               grossProfit:bGrossProfit,
               openValue:st?st.openValue:null,
@@ -25411,7 +25413,12 @@ function App(){
                   // (see Reports for the name + note behind each figure).
                   r.cashVar?h("div",{style:{fontSize:10,
                     color:r.cashVar>=0?C.success:C.danger}},
-                    "Cash "+(r.cashVar>=0?"over +":"short −")+money(Math.abs(r.cashVar))):null)
+                    "Cash "+(r.cashVar>=0?"over +":"short −")+money(Math.abs(r.cashVar))):null,
+                  // TEMP debug — always visible regardless of value, so we can
+                  // tell "zero/no data" apart from "a real number that isn't
+                  // rendering." Remove once the cashVar display is confirmed.
+                  h("div",{style:{fontSize:9,color:"#999"}},
+                    "[dbg: "+r.cashVarN+" matched, raw="+r.cashVar+"]"))
               );
             }),
             h("div",{style:{display:"grid",gridTemplateColumns:COLW,gap:8,
