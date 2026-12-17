@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-093500 -->
+<!-- BUILD:20261217-102500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -3706,8 +3706,14 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
           showHistory?"← Current Count":"📅 History"),
         !showHistory&&h("button",{onClick:()=>printCount(amending?true:false),
           style:{padding:"7px 13px",background:"#fff",border:"1px solid "+C.border,borderRadius:8,fontSize:13,cursor:"pointer"}},"🖨️ Print"),
-        !showHistory&&!amending&&h("button",{onClick:()=>saveCashCount(false),
-          style:{padding:"7px 13px",background:C.info,border:"none",borderRadius:8,color:"#fff",fontSize:13,fontWeight:700,cursor:"pointer"}},"💾 Save"),
+        // The plain "Save" (no close) shortcut used to sit right here — removed.
+        // It let a branch re-save the drawer indefinitely without ever
+        // actually closing the day, which is exactly what left some
+        // branches' cash_counts with zero closed records ever, despite
+        // dozens of saves: Reports/P&L/the Dashboard alert all read off the
+        // CLOSED record, so a branch that only ever "Saved" never showed up
+        // anywhere, with no error to say why. One button now — it always
+        // closes, same as "Close Store" below.
         !showHistory&&h("button",{disabled:!closeReady,
           title:!closeReady?"Kumpletuhin muna sa 'SINO ANG BUMILANG'"+(amending?", NOTES, at DAHILAN NG AMEND":" at NOTES (kung may short/over)")+" bago mag-save.":"",
           onClick:()=>{ if(!closeReady)return; saveCashCount(true); },
@@ -4286,10 +4292,12 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
             textAlign:"center",marginTop:6}},
             "₱"+peso(Math.abs(variance))+" is "+(variance>0?"over":"short")
             +" — write a note in NOTES before closing."),
-        ccStep<4&&h("button",{onClick:()=>{saveCashCount(false);},
-          style:{width:"100%",marginTop:7,padding:"9px",background:"#fff",
-            border:"1px solid "+C.border,borderRadius:9,fontWeight:700,
-            fontSize:13,cursor:"pointer"}},"💾 Save progress (not closed)"),
+        // "Save progress (not closed)" used to live here — removed, same
+        // reason as the header shortcut above: a non-closing save let the
+        // count sit forever without ever becoming the CLOSED record Reports/
+        // P&L/the Dashboard actually read. Nothing to save mid-wizard now —
+        // the count only has to be right by the time "Close Store"/"Close &
+        // Print" is pressed at Step 4.
         saved&&h("div",{style:{textAlign:"center",marginTop:8}},
           h("div",{style:{fontSize:13,color:C.success,fontWeight:700}},
             "✅ Count saved to Firebase"),
@@ -20053,9 +20061,27 @@ function App(){
               const st=subState((subs||[]).find(x=>x.branch===b.id)||null);
               const hb=brStatus[b.id]||null;
               const stale=hb&&hb.build&&hb.build!==BUILD;
+              // Cash Short/Over — reads cash_counts directly (the drawer's own
+              // closing record), not daily_sales/zHistAll. The Z-Reading
+              // "Close Day" step that zY/zVar above depend on turned out to be
+              // skipped at some branches entirely (crew only ever hit the
+              // Cash Count page's own "Save", never "Close Store") — this
+              // reads the one place the number is guaranteed to already live,
+              // and doubles as a visible flag for exactly that branch habit:
+              // "no closed count" means nobody has actually closed the
+              // drawer in this range, whatever Days Closed above says.
+              const bCashCloses=(cashCounts||[]).filter(c=>c.branch===b.id
+                &&c.isClosing&&_inR(c.date)&&c.variance!==undefined);
+              const bCashVar=Math.round(bCashCloses.reduce(
+                (t,c)=>t+(Number(c.variance)||0),0)*100)/100;
               const alerts=[];
               if(!zY&&b.status!=="closed") alerts.push("yesterday not closed");
               if(zY&&Math.abs(Number(zY.shortOver)||0)>=50) alerts.push("cash variance");
+              // Only flagged for a range that's fully in the past — a "Today"
+              // or in-progress range hasn't had a chance to close yet, so
+              // "no closed count" there would just be noise, not a problem.
+              if(brTo&&brTo<_t&&!bCashCloses.length) alerts.push("no closed drawer count");
+              else if(bCashCloses.length&&Math.abs(bCashVar)>=50) alerts.push("cash short/over");
               if(openFund>0&&openFund<300) alerts.push("low opening fund");
               if(poWait) alerts.push("PO waiting");
               if(!st.unknown&&st.days!=null&&st.days<=7) alerts.push("subscription");
@@ -20128,6 +20154,17 @@ function App(){
                       ? ("\u20b1"+peso(openFund)+"  \u00b7  "+openSrc)
                       : "no closing yesterday",
                     (openFund>0&&openFund<300)||!openSrc),
+                  // Reads cash_counts directly (see bCashCloses/bCashVar
+                  // above) — this is the figure that actually has data, even
+                  // on branches where Z-Reading's "Close Day" never happens.
+                  rowLine("Cash Short/Over",
+                    bCashCloses.length
+                      ? (bCashVar===0?"balanced"
+                          :((bCashVar>=0?"+":"\u2212")+"\u20b1"+peso(Math.abs(bCashVar))))
+                      : "no closed drawer count",
+                    bCashCloses.length
+                      ? Math.abs(bCashVar)>=50
+                      : (brTo&&brTo<_t)),
                   rowLine("POs waiting", poWait?String(poWait):"none", poWait>0),
                   rowLine("Subscription",
                     st.unknown?"\u2014":(st.days<0?"EXPIRED":st.days+" days"),
