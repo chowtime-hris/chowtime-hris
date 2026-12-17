@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261216-143000 -->
+<!-- BUILD:20261217-115900 -->
 </head>
 <body>
 
@@ -207,6 +207,7 @@ setTimeout(alignNavTop,300);
     <img id="qrViewImg" style="width:100%;max-width:260px;border-radius:10px;border:1px solid var(--line);margin:10px 0;">
     <div id="qrViewAmount" style="display:none;background:var(--gold-light);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px;"></div>
     <div id="qrViewDetails" style="font-size:13px;color:#5A5A5A;margin-bottom:14px;"></div>
+    <div id="qrViewEmail" style="font-size:13px;margin-bottom:14px;"></div>
     <button class="btn ghost" type="button" onclick="document.getElementById('qrViewModal').classList.remove('show')">Close</button>
   </div>
 </div>
@@ -2265,6 +2266,11 @@ function showStaffQR(sid, netPay, periodLabel){
     amtBox.style.display = 'none';
   }
   document.getElementById('qrViewDetails').textContent = s.account ? `Account: ${s.account}` : '';
+  // Clickable so this can be tapped straight into an email/send-money app —
+  // same email field used for payslips (Staff & Rates / Email All).
+  document.getElementById('qrViewEmail').innerHTML = s.email
+    ? `✉️ <a href="mailto:${s.email}" style="color:var(--maroon);font-weight:700;">${s.email}</a>`
+    : '';
   document.getElementById('qrViewModal').classList.add('show');
 }
 window.showStaffQR = showStaffQR;
