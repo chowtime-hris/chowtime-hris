@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-174500 -->
+<!-- BUILD:20261217-183000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -10630,18 +10630,29 @@ async function attachCountedCash(db,branch,date,roll){
   }catch(e){ console.warn("attachCountedCash",branch,date,e); }
 }
 
+// Loose branch match — trims and lowercases both sides before comparing.
+// Closing a day went silently skipped for a branch whose orders really did
+// exist that day (confirmed on CT-PORAC, 2026-12-12/12-16): a stray case or
+// whitespace difference between how a branch ID got written on an order vs.
+// what the branches list uses is enough for a strict === to miss every
+// match, and the day reads as empty. This costs nothing when both sides
+// already match exactly, and quietly recovers when they don't.
+function sameBranch(a,b){
+  return String(a||"").trim().toLowerCase()===String(b||"").trim().toLowerCase();
+}
+
 async function rollupDay(db,branch,date,vatMode,byName){
   try{
     // Query by date only — a single equality filter needs no composite index.
     // One day across every branch is small; filter to this branch in memory.
     const oSnap=await getDocs(query(collection(db,"orders"),where("date","==",date)));
     const dayOrders=oSnap.docs.map(d=>({...d.data(),_docId:d.id}))
-      .filter(o=>o.branch===branch);
+      .filter(o=>sameBranch(o.branch,branch));
 
     let dayCash=[];
     try{
       const cSnap=await getDocs(query(collection(db,"cash_log"),where("date","==",date)));
-      dayCash=cSnap.docs.map(d=>d.data()).filter(c=>c.branch===branch);
+      dayCash=cSnap.docs.map(d=>d.data()).filter(c=>sameBranch(c.branch,branch));
     }catch(e){}
 
     // A day with no orders and no cash movement gets no row. An empty record
@@ -10652,7 +10663,7 @@ async function rollupDay(db,branch,date,vatMode,byName){
     try{
       const eSnap=await getDocs(query(collection(db,"expenses"),
         where("date","==",date)));
-      dayExp=eSnap.docs.map(d=>d.data()).filter(e=>e.branch===branch);
+      dayExp=eSnap.docs.map(d=>d.data()).filter(e=>sameBranch(e.branch,branch));
     }catch(e){}
     const roll=buildDailyRollup(dayOrders,dayCash,branch,date,vatMode,dayExp);
     await stampZCounter(db,branch,date,roll);
@@ -10691,13 +10702,13 @@ async function rollupDateAllBranches(db,date,branchIds,vatMode,byName){
     }catch(e){}
 
     for(const b of branchIds){
-      const bo=allOrders.filter(o=>o.branch===b);
-      const bc=allCash.filter(c=>c.branch===b);
+      const bo=allOrders.filter(o=>sameBranch(o.branch,b));
+      const bc=allCash.filter(c=>sameBranch(c.branch,b));
       // a branch with no activity that day gets no row — an empty document
       // would be indistinguishable from a real zero-sales day
       if(!bo.length&&!bc.length){res.skipped++;continue;}
       const roll=buildDailyRollup(bo,bc,b,date,vatMode,
-        allExp.filter(e=>e.branch===b));
+        allExp.filter(e=>sameBranch(e.branch,b)));
       await stampZCounter(db,b,date,roll);
       roll.closedBy=byName||"backfill";
       roll.closedAt=serverTimestamp();
@@ -16266,7 +16277,12 @@ function App(){
           where("branch","==",bId)));
         const done=new Set(dSnap.docs.map(d=>(d.data()||{}).date));
         const today=localDate();
-        const missing=daysBefore(today,7).filter(d=>!done.has(d));
+        // Widened from 7 to 45 days — crew were relying on someone noticing
+        // the Dashboard warning and manually pressing Close Day/Backfill,
+        // which kept getting missed. This makes closing fully automatic:
+        // nobody has to press anything, any gap within the last 45 days
+        // quietly fills in the next time anyone at the branch opens the app.
+        const missing=daysBefore(today,45).filter(d=>!done.has(d));
         for(const d of missing.reverse()){
           const r=await rollupDay(db,bId,d,
             (companySettings&&companySettings.vatMode)||"vat","auto");
@@ -21751,6 +21767,21 @@ function App(){
                   a[k].n++; if(r.isClosing)a[k].closed++; return a;},{}))
                 .map(function(e){return e[0]+"="+e[1].n+"("+e[1].closed+" closed)";})
                 .join(", ")+")"),
+            // Backfill reported "0 records" for CT-PORAC on 2026-12-12/12-16
+            // despite real sales those days — rollupDay/rollupDateAllBranches
+            // match orders to a branch by (o.branch===b.id) in memory, so if
+            // those orders carry a DIFFERENT branch string than what
+            // branches/b.id uses, the match silently fails and the day
+            // looks empty. This shows exactly what branch value the orders
+            // for those two dates actually carry, to confirm or rule that out.
+            h("div",{style:{fontSize:11,color:C.muted,marginBottom:6}},
+              "(orders on 2026-12-12 / 2026-12-16, by branch field: "
+                +["2026-12-12","2026-12-16"].map(function(dd){
+                  const byBr=(orders||[]).filter(function(o){return o.date===dd;})
+                    .reduce(function(a,o){const k=o.branch||"?";a[k]=(a[k]||0)+1;return a;},{});
+                  const parts=Object.entries(byBr).map(function(e){return e[0]+"="+e[1];});
+                  return dd+": "+(parts.length?parts.join(", "):"no orders found for this date at all");
+                }).join("  ·  ")+")"),
             zHistAllErr&&h("div",{style:{background:"#FFEBEE",border:"1px solid #FFCDD2",
               borderRadius:10,padding:"10px 13px",marginBottom:10,fontSize:13,color:"#C62828"}},
               h("b",null,"⚠️ Hindi na-load ang mga saved record: "),zHistAllErr),
