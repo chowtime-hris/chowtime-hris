@@ -160,7 +160,7 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
 /* face loading */
 .model-loading{background:rgba(26,111,168,.1);border:1px solid rgba(26,111,168,.25);border-radius:10px;padding:10px 14px;font-size:12px;color:#6A1B9A;display:none;}
 </style>
-<!-- BUILD:20261216-140000 -->
+<!-- BUILD:20261217-083000 -->
 </head>
 <body>
 
@@ -747,7 +747,14 @@ function onEmployeeSelect(){
 //  Shift Scheduler in chowtime-payroll.html, so a request made
 //  here shows up there with zero changes needed on that side.
 // ══════════════════════════════════════════════════════
-const ssTodayStr = (() => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })();
+// This kiosk is meant to stay open for days without ever being reloaded
+// (that's the point of a no-login face-recognition kiosk). ssTodayStr used
+// to be computed ONCE when the page first loaded and then never again —
+// which meant "today" silently went stale after the first midnight the
+// tablet was left running through, offsetting the whole schedule back by
+// a day (and more, the longer it stayed open) until someone refreshed it.
+// Call ssToday() fresh each time instead of reading a frozen value.
+function ssToday(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 let ssFormOpen = false;
 
 function ssDefs(){ return window.ssShiftDefs || []; }
@@ -797,7 +804,7 @@ function ssRenderShiftCard(){
 
   // 14-day schedule: this week + next week
   const dowNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-  const today = new Date(ssTodayStr+'T00:00:00');
+  const today = new Date(ssToday()+'T00:00:00');
   let html='';
   for(let i=0;i<14;i++){
     const d=new Date(today); d.setDate(d.getDate()+i);
@@ -823,7 +830,7 @@ function ssRefreshFormFields(){
   const empId = document.getElementById('emp-select')?.value;
   const emp = (window.employees||[]).find(e=>e.id===empId);
   const dateInp = document.getElementById('ss-date');
-  if(!dateInp.value){ dateInp.value = ssTodayStr; dateInp.min = ssTodayStr; }
+  if(!dateInp.value){ dateInp.value = ssToday(); dateInp.min = ssToday(); }
   const dateStr = dateInp.value;
   const curBox = document.getElementById('ss-current');
   const reqSel = document.getElementById('ss-requested');
@@ -851,7 +858,7 @@ function ssRefreshFormFields(){
   reqSel.innerHTML = opts;
   submitBtn.disabled = false;
 
-  const days = (new Date(dateStr+'T00:00:00') - new Date(ssTodayStr+'T00:00:00')) / 86400000;
+  const days = (new Date(dateStr+'T00:00:00') - new Date(ssToday()+'T00:00:00')) / 86400000;
   urgentNote.innerHTML = (days<=2)
     ? '<div class="ss-urgent">⚠️ Maikli na lang ang paabiso (' + (days<=0?'ngayong araw na':days+' araw na lang') + '). Puwede pa ring i-submit, pero mas mabilis sana kung mas maaga ang request next time.</div>'
     : '';
