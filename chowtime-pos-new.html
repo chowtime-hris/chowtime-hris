@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-211500 -->
+<!-- BUILD:20261217-220000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -24754,7 +24754,16 @@ function App(){
           // and becomes a check, shown apart from the arithmetic.
           const cogsUsed=(moveCogs!=null)?moveCogs:cogsFinal;
           const gross=sales-cogsUsed;
-          const left=gross-exp-expFixed-expVat;
+          // Cash Short/Over for this branch's own statement — same source
+          // and same simple signed treatment as the all-branches table
+          // below (a shortage subtracts, an overage adds).
+          const cashVarMatches=(cashCounts||[])
+            .filter(r=>r.branch===branchId&&r.isClosing
+              &&String(r.date||"")>=R.from&&String(r.date||"")<=R.to
+              &&r.variance!==undefined);
+          const cashVar=Math.round(cashVarMatches
+            .reduce((a,r)=>a+(Number(r.variance)||0),0)*100)/100;
+          const left=gross-exp-expFixed-expVat+cashVar;
           const pct=(v)=>sales>0?((v/sales)*100).toFixed(1)+"%":"—";
 
           const line=(label,value,opts)=>{
@@ -24894,8 +24903,27 @@ function App(){
             // it again would double it. Needs cost of goods loaded first,
             // same as that column; until then this stays a dash rather than
             // a number that leaves out COGS.
+            //
+            // Cash Short/Over — Norman asked (2026-12-17) for this to start
+            // actually counting toward NET INCOME instead of sitting next to
+            // it as a reference-only figure. Simple signed add: a shortage
+            // (negative variance) is real cash the branch lost, so it pulls
+            // NET INCOME down; an overage (positive) pulls it up — same
+            // sign already used everywhere else in this file for
+            // shortOver/variance. Reads cash_counts directly (the drawer
+            // count itself, isClosing:true) rather than daily_sales.shortOver
+            // — the Z-Reading "Close Day" step that daily_sales depends on
+            // has not been reliably persisting, so this reads the one place
+            // the number is guaranteed to already live, with no extra step
+            // in between.
+            const bCashVarMatches=(cashCounts||[])
+              .filter(function(r){return r.branch===bid&&r.isClosing
+                &&String(r.date||"")>=R.from&&String(r.date||"")<=R.to
+                &&r.variance!==undefined;});
+            const bCashVar=Math.round(bCashVarMatches
+              .reduce(function(a,r){return a+(Number(r.variance)||0);},0)*100)/100;
             const bNet=(bCogs!=null)
-              ?Math.round((bSales-bCogs-bExp-bFixed.base-bVatMarkup)*100)/100
+              ?Math.round((bSales-bCogs-bExp-bFixed.base-bVatMarkup+bCashVar)*100)/100
               : null;
             // GROSS PROFIT is Sales minus Cost of Goods only — before any
             // expense, same line as Norman's spreadsheet. FIXED is Rent +
@@ -24912,20 +24940,6 @@ function App(){
             // hardcoded, so a change never needs a new build.
             const bCommi=Math.round(bPO*((Number(plSettings.commiPct)||0)/100)
               *100)/100;
-            // Cash Short/Over — reference only, same treatment as Commi
-            // Income above: shown on the statement, never folded into NET
-            // INCOME itself. Reads cash_counts directly (the drawer count
-            // itself, isClosing:true) rather than daily_sales.shortOver —
-            // the Z-Reading "Close Day" step that daily_sales depends on has
-            // not been reliably persisting, so this reads the one place the
-            // number is guaranteed to already live, with no extra step in
-            // between.
-            const bCashVarMatches=(cashCounts||[])
-              .filter(function(r){return r.branch===bid&&r.isClosing
-                &&String(r.date||"")>=R.from&&String(r.date||"")<=R.to
-                &&r.variance!==undefined;});
-            const bCashVar=Math.round(bCashVarMatches
-              .reduce(function(a,r){return a+(Number(r.variance)||0);},0)*100)/100;
             return {b:b,sales:bSales,gross:bGross,disc:bDisc,
               exp:bExpDaily+bExpFixed,expDaily:bExpDaily,expFixed:bExpFixed,
               ca:bCA,vat:bVatMarkup,po:bPO,commi:bCommi,cashVar:bCashVar,
@@ -25490,18 +25504,15 @@ function App(){
                   h("div",{style:{fontSize:13,fontWeight:800,
                     color:r.net==null?C.muted:(r.net>=0?C.success:C.danger)}},
                     r.net==null?"—":money(r.net)),
-                  // Reference only, same as Commi above — never folded into
-                  // NET itself. Comes straight from the Z-Reading drawer
-                  // count, already backed by the crew's required reason
-                  // (see Reports for the name + note behind each figure).
+                  // Now folded INTO net above (short pulls it down, over
+                  // lifts it up) — shown here too so it's clear where part
+                  // of the move in NET came from. Comes straight from the
+                  // Z-Reading drawer count, already backed by the crew's
+                  // required reason (see Reports for the name + note behind
+                  // each figure).
                   r.cashVar?h("div",{style:{fontSize:10,
                     color:r.cashVar>=0?C.success:C.danger}},
-                    "Cash "+(r.cashVar>=0?"over +":"short −")+money(Math.abs(r.cashVar))):null,
-                  // TEMP debug — always visible regardless of value, so we can
-                  // tell "zero/no data" apart from "a real number that isn't
-                  // rendering." Remove once the cashVar display is confirmed.
-                  h("div",{style:{fontSize:9,color:"#999"}},
-                    "[dbg: id="+r.b.id+", "+r.cashVarN+" matched, raw="+r.cashVar+"]"))
+                    "Cash "+(r.cashVar>=0?"over +":"short −")+money(Math.abs(r.cashVar))+" (in Net)"):null)
               );
             }),
             h("div",{style:{display:"grid",gridTemplateColumns:COLW,gap:8,
@@ -25529,7 +25540,7 @@ function App(){
                   allNet?money(wTot.net):"—"),
                 wTot.cashVar?h("div",{style:{fontSize:10,
                   color:wTot.cashVar>=0?C.success:C.danger}},
-                  "Cash "+(wTot.cashVar>=0?"over +":"short −")+money(Math.abs(wTot.cashVar))):null)),
+                  "Cash "+(wTot.cashVar>=0?"over +":"short −")+money(Math.abs(wTot.cashVar))+" (in Net)"):null)),
             )),
 
             // ── COMPANY SUMMARY: tax, sinking fund, profit share ──
@@ -25658,7 +25669,9 @@ function App(){
               +"OPERATING INCOME (the NET INCOME column above) is GROSS "
               +"PROFIT minus Daily OpEx minus Monthly Fixed, minus VAT 12% "
               +"and the 2307 withholding tax 5% on Rent, and VAT 12% on "
-              +"Electricity + Water — matching Norman's own spreadsheet, "
+              +"Electricity + Water, plus/minus CASH SHORT/OVER for the "
+              +"period (a shortage pulls it down, an overage adds to it) — "
+              +"matching Norman's own spreadsheet, "
               +"these never get posted as a separate expense so they're added "
               +"in here instead, only for bills posted through ⚡ Generate "
               +"Fixed Expenses. Net Income TAX and Net SINKING FUNDS, both "
@@ -25794,6 +25807,11 @@ function App(){
                 +"Electricity, Water)",-expVat,{sub:true}),
               line("Total expenses",-(exp+expFixed+expVat),{rule:true,
                 color:(exp+expFixed+expVat)>0?C.danger:C.muted}),
+
+              cashVar!==0&&line(cashVar>=0
+                  ?"Cash Over (from Cash Count)"
+                  :"Cash Short (from Cash Count)",
+                cashVar,{sub:true,color:cashVar>=0?C.success:C.danger}),
 
               line("Left after branch costs",left,{big:true,rule:true,
                 color:left>=0?C.success:C.danger})),
