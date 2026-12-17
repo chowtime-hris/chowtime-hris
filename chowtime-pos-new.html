@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-091000 -->
+<!-- BUILD:20261217-092000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -21603,6 +21603,16 @@ function App(){
             h("div",{style:{fontSize:11,color:C.muted,marginBottom:6}},
               "(daily_sales: "+zHistAll.length+" loaded · cash_counts: "+(cashCounts||[]).length
               +" loaded · logged in as: "+(user.role||"?")+" · branchId: "+branchId+")"),
+            // Which branches actually show up inside cash_counts, and how
+            // many closed (isClosing) counts each has — pins down whether a
+            // wide, cross-branch read is really reaching every branch, or
+            // quietly staying narrowed to just one.
+            h("div",{style:{fontSize:11,color:C.muted,marginBottom:6}},
+              "(cash_counts by branch: "+Object.entries((cashCounts||[]).reduce(
+                function(a,r){const k=r.branch||"?";a[k]=a[k]||{n:0,closed:0};
+                  a[k].n++; if(r.isClosing)a[k].closed++; return a;},{}))
+                .map(function(e){return e[0]+"="+e[1].n+"("+e[1].closed+" closed)";})
+                .join(", ")+")"),
             zHistAllErr&&h("div",{style:{background:"#FFEBEE",border:"1px solid #FFCDD2",
               borderRadius:10,padding:"10px 13px",marginBottom:10,fontSize:13,color:"#C62828"}},
               h("b",null,"⚠️ Hindi na-load ang mga saved record: "),zHistAllErr),
