@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-201000 -->
+<!-- BUILD:20261217-211500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -3857,91 +3857,12 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
           h("div",{style:{fontSize:24}},openingFund>0?"✅":"📭")
         ),
 
-        // Start the day from the drawer, not from yesterday's arithmetic.
-        //
-        // The Z-Reading is right and stays untouched: a day that was counted
-        // after the money left will always show that shortage, and it should —
-        // that is the record of what happened. What must not happen is the
-        // wrong figure being carried into the next morning, where it makes
-        // every following day look wrong too.
-        //
-        // Recording an Opening Fund today overrides the carried balance, which
-        // the ordering above already allows. This is only the button for it.
-        h("div",{style:{background:carriedOpening<=0&&openingSource!=="logged"
-            ?"#FFEBEE":"#FAFAFA",
-          border:"1px solid "+(carriedOpening<=0&&openingSource!=="logged"
-            ?"#EF9A9A":C.border),
-          borderRadius:10,padding:"10px 14px",marginBottom:12}},
-          carriedOpening<0&&openingSource!=="logged"
-            ? h("div",{style:{fontSize:12,fontWeight:800,color:C.danger,
-                marginBottom:4}},
-                "Carried opening is negative (\u20b1"+peso(carriedOpening)+")"
-                +" \u2014 yesterday was counted after the remittance left. "
-                +"Set what the drawer actually holds this morning.")
-            : h("div",{style:{fontSize:12,color:C.muted,marginBottom:4}},
-                "If the drawer does not match this figure, count it and record "
-                +"the real amount. Yesterday's record is not changed."),
-          h("button",{
-            onClick:async()=>{
-              const cur=prompt("Count the drawer NOW and enter the amount.\n\n"
-                +"Carried from yesterday: \u20b1"+peso(carriedOpening)+"\n"
-                +"This records today's Opening Fund and overrides the carried "
-                +"figure. Yesterday's Z-Reading is left as it is.",
-                openingFund>0?String(openingFund):"");
-              if(cur===null)return;
-              const amt=Number(String(cur).replace(/[^0-9.\-]/g,""));
-              if(!(amt>=0)){showT("Enter a valid amount","warn");return;}
-              // The carried figure is arithmetic off yesterday's record; this
-              // one is what somebody says they saw. Replacing the first with
-              // the second without a reason on file leaves nothing to check.
-              const _gap=amt-carriedOpening;
-              const why=prompt(
-                (Math.abs(_gap)>=0.01
-                  ? ("This is \u20b1"+peso(Math.abs(_gap))+" "
-                     +(_gap>0?"MORE":"LESS")+" than the \u20b1"
-                     +peso(carriedOpening)+" carried from yesterday.\n\n")
-                  : "")
-                +"Reason (required, kept on the record):",
-                carriedOpening<0?"Previous day counted after remittance":"");
-              if(why===null)return;
-              if(!String(why).trim()){
-                showT("A reason is required to change the opening fund","warn");
-                return;
-              }
-              try{
-                await addDoc(collection(db,"cash_log"),{
-                  branch:branchId,branchName:curBranch.full,
-                  type:"in",amount:amt,
-                  desc:"Opening Fund \u2014 counted",
-                  note:why.trim(),
-                  correctedFrom:carriedOpening,
-                  openingVariance:Math.round(_gap*100)/100,
-                  by:user.name,date:today,
-                  timestamp:serverTimestamp(),at:serverTimestamp()
-                });
-                // Head office hears about it the same morning instead of
-                // finding it in a Z-Reading the next day.
-                const _lim=Number((companySettings&&companySettings.openingAlert)||200);
-                if(Math.abs(_gap)>=_lim){
-                  await notify(db,{to:"ct-main",type:"warning",
-                    title:"Opening fund changed \u2014 "+(curBranch.name||branchId),
-                    message:"Carried \u20b1"+peso(carriedOpening)+", counted \u20b1"
-                      +peso(amt)+" ("+(_gap>0?"+":"")+"\u20b1"+peso(_gap)
-                      +"). Reason: "+why.trim(),
-                    page:"cash_monitor",ref:branchId+"_"+today,by:user.name});
-                }
-                showT("Opening Fund set to \u20b1"+peso(amt)
-                  +" \u2014 today starts from the drawer","ok");
-              }catch(e){
-                showT("Could not set opening fund: "
-                  +String(e&&e.message||e).slice(0,60),"err");
-              }
-            },
-            style:{padding:"7px 13px",borderRadius:8,border:"none",
-              background:carriedOpening<0&&openingSource!=="logged"
-                ?C.danger:C.info,
-              color:"#fff",fontSize:12,fontWeight:800,cursor:"pointer"}},
-            "\ud83d\udcb5 Set today's Opening Fund from the drawer")),
+        // "Set today's Opening Fund from the drawer" manual override button
+        // removed at Norman's request (2026-12-17) — not being used in
+        // practice. Today's Opening Fund still shows above (the banner),
+        // it's just no longer manually re-countable/overridable from here;
+        // it only ever comes from a real Opening Fund cash_log entry or from
+        // yesterday's carried closing balance.
 
         // Bills
         ccStep===2&&h("div",{style:{background:"#fff",borderRadius:12,border:"1px solid "+C.border,overflow:"hidden",marginBottom:10}},
@@ -15474,6 +15395,12 @@ function App(){
   // "inventory_<branchId>". Every other store is created by the owner in
   // Branches, and the saved list replaces this once settings/branches loads.
   const [branches,setBranches]=useState([BRANCHES[0]]);
+  // Which branch's Cash Count the main/owner account is looking at right
+  // now. Main itself has no cash drawer of its own worth counting day to
+  // day — this lets it open and work on any branch's Cash Count, the way
+  // Payroll already lets it pick a branch. null = not picked yet (shows the
+  // picker instead of a drawer).
+  const [cashCountBranch,setCashCountBranch]=useState(null);
   const [branchOverrides,setBranchOverrides]=useState({});
   const [branchExclusives,setBranchExclusives]=useState([]);
   const [branchPerms,setBranchPerms]=useState({});
@@ -26046,11 +25973,35 @@ function App(){
           branchId,curBranch,user,db,cashLog,showT,key:"cashin_"+branchId
         }),
 
-        page==="cash_count"&&h(CashCountPage,{
-          branchId,curBranch,user,db,orders,cashLog,expenses,showT,
-          companySettings,
-          key:branchId
-        }),
+        // Main/owner has no retail drawer of its own worth counting day to
+        // day — ct-main is excluded from the picker, same as Payroll's
+        // branch picker above. A regular branch manager just sees their
+        // own branch's Cash Count, same as before.
+        (()=>{
+          const canPickCashBranch = user.role==="owner"||user.role==="commissary";
+          const pickableBranches = (branches||[]).filter(b=>b&&b.id!=="ct-main");
+          const effCashBranch = canPickCashBranch
+            ? (cashCountBranch||(pickableBranches[0]&&pickableBranches[0].id)||branchId)
+            : branchId;
+          const effCurBranch = canPickCashBranch
+            ? (branches.find(b=>b.id===effCashBranch)||curBranch)
+            : curBranch;
+          return page==="cash_count"&&h("div",null,
+            canPickCashBranch&&h("div",{style:{display:"flex",gap:6,flexWrap:"wrap",marginBottom:12}},
+              pickableBranches.map(b=>h("button",{key:b.id,
+                onClick:()=>setCashCountBranch(b.id),
+                style:{padding:"6px 14px",borderRadius:20,border:"none",cursor:"pointer",
+                  fontSize:13,fontWeight:700,
+                  background:effCashBranch===b.id?C.primary:"#eee",
+                  color:effCashBranch===b.id?"#fff":C.text}},b.name||b.id))
+            ),
+            h(CashCountPage,{
+              branchId:effCashBranch,curBranch:effCurBranch,user,db,orders,cashLog,expenses,showT,
+              companySettings,
+              key:effCashBranch
+            })
+          );
+        })(),
 
         // ══ BRANCH DASH ══
         page==="branch_dash"&&h("div",null,
