@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-233500 -->
+<!-- BUILD:20261217-235500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -24755,14 +24755,24 @@ function App(){
           const cogsUsed=(moveCogs!=null)?moveCogs:cogsFinal;
           const gross=sales-cogsUsed;
           // Cash Short/Over for this branch's own statement — same source
-          // and same simple signed treatment as the all-branches table
-          // below (a shortage subtracts, an overage adds).
+          // as the all-branches table below (a shortage subtracts from Left
+          // after branch costs, an overage adds). cashShort/cashOver are
+          // each their own sum across every closed day in the range — NOT
+          // derived from the sign of the combined cashVar, which would net
+          // a short day against an over day and make the over vanish from
+          // the statement even though it genuinely happened.
           const cashVarMatches=(cashCounts||[])
             .filter(r=>r.branch===branchId&&r.isClosing
               &&String(r.date||"")>=R.from&&String(r.date||"")<=R.to
               &&r.variance!==undefined);
           const cashVar=Math.round(cashVarMatches
             .reduce((a,r)=>a+(Number(r.variance)||0),0)*100)/100;
+          const cashShort=Math.round(cashVarMatches
+            .reduce((a,r)=>{const v=Number(r.variance)||0;
+              return a+(v<0?-v:0);},0)*100)/100;
+          const cashOver=Math.round(cashVarMatches
+            .reduce((a,r)=>{const v=Number(r.variance)||0;
+              return a+(v>0?v:0);},0)*100)/100;
           const left=gross-exp-expFixed-expVat+cashVar;
           const pct=(v)=>sales>0?((v/sales)*100).toFixed(1)+"%":"—";
 
@@ -24922,6 +24932,21 @@ function App(){
                 &&r.variance!==undefined;});
             const bCashVar=Math.round(bCashVarMatches
               .reduce(function(a,r){return a+(Number(r.variance)||0);},0)*100)/100;
+            // Short and Over, kept as separate sums across every closed day
+            // in the range — NOT derived from the sign of bCashVar above.
+            // A branch with, say, one day short ₱5,000 and another day over
+            // ₱600 nets to "short ₱4,400", which would make the over
+            // vanish entirely if the OVER column just asked "is the net
+            // positive?". Found 2026-12-17: WMBL had a real over day inside
+            // the range that the netted bCashVar was hiding exactly this
+            // way. Each closed day's variance now goes to the column it
+            // actually belongs to before anything is added up.
+            const bCashShort=Math.round(bCashVarMatches
+              .reduce(function(a,r){const v=Number(r.variance)||0;
+                return a+(v<0?-v:0);},0)*100)/100;
+            const bCashOver=Math.round(bCashVarMatches
+              .reduce(function(a,r){const v=Number(r.variance)||0;
+                return a+(v>0?v:0);},0)*100)/100;
             const bNet=(bCogs!=null)
               ?Math.round((bSales-bCogs-bExp-bFixed.base-bVatMarkup+bCashVar)*100)/100
               : null;
@@ -24943,6 +24968,7 @@ function App(){
             return {b:b,sales:bSales,gross:bGross,disc:bDisc,
               exp:bExpDaily+bExpFixed,expDaily:bExpDaily,expFixed:bExpFixed,
               ca:bCA,vat:bVatMarkup,po:bPO,commi:bCommi,cashVar:bCashVar,
+              cashShort:bCashShort,cashOver:bCashOver,
               cashVarN:bCashVarMatches.length,txns:bOrders.length,
               cogs:bCogs,cogsFromMove:bMoveCogs!=null,
               grossProfit:bGrossProfit,
@@ -24971,10 +24997,10 @@ function App(){
             a.sales+=r.sales; a.exp+=r.exp; a.vat+=r.vat||0;
             a.expDaily+=r.expDaily||0; a.expFixed+=r.expFixed||0;
             a.po+=r.po; a.commi+=r.commi||0; a.cashVar+=r.cashVar||0; a.txns+=r.txns;
-            // Short and Over kept as separate running totals (not just one
-            // signed cashVar) so the TOTAL row's two new columns add up the
-            // same way the per-branch columns above read.
-            if(r.cashVar<0)a.cashShort+=-r.cashVar; else if(r.cashVar>0)a.cashOver+=r.cashVar;
+            // Each branch's own Short/Over sums, added straight across —
+            // not re-derived from cashVar's sign, same reason as the
+            // per-branch columns above.
+            a.cashShort+=r.cashShort||0; a.cashOver+=r.cashOver||0;
             if(r.cogs!=null){
               a.cogs+=r.cogs; a.grossProfit+=r.grossProfit; a.anyCogs=true;
             }
@@ -25020,7 +25046,11 @@ function App(){
               a.sales+=r.sales; a.exp+=r.exp; a.vat+=r.vat||0;
               a.expDaily+=r.expDaily||0; a.expFixed+=r.expFixed||0;
               a.po+=r.po; a.commi+=r.commi||0; a.cashVar+=r.cashVar||0; a.txns+=r.txns;
-              if(r.cashVar<0)a.cashShort+=-r.cashVar; else if(r.cashVar>0)a.cashOver+=r.cashVar;
+              // A month finalized before cashShort/cashOver existed only has
+              // the netted cashVar on file — fall back to splitting that by
+              // sign just for an old frozen row like that one.
+              a.cashShort+=(r.cashShort!=null?r.cashShort:(r.cashVar<0?-r.cashVar:0));
+              a.cashOver+=(r.cashOver!=null?r.cashOver:(r.cashVar>0?r.cashVar:0));
               if(r.cogs!=null){
                 a.cogs+=r.cogs; a.grossProfit+=r.grossProfit; a.anyCogs=true;
               }
@@ -25501,20 +25531,28 @@ function App(){
                     color:r.expFixed>0?C.text:C.muted}},money(r.expFixed)),
                   r.vat>0?h("div",{style:{fontSize:10,color:C.muted}},
                     "+VAT/2307 "+money(r.vat)):null),
-                // Short and Over as their own columns, split from one signed
-                // number (cashVar<0 = short, >0 = over) — Norman asked
-                // (2026-12-17) for these as real rows/columns of their own,
-                // not a small caption sitting under NET INCOME. Both already
-                // factor into NET INCOME itself (short pulls it down, over
-                // lifts it up) — shown here as plain magnitudes so it is
-                // clear how much of each, same source as the single-branch
-                // statement (cash_counts, isClosing records in range).
-                cell(r.cashVar<0?money(-r.cashVar):"—",
-                  {color:r.cashVar<0?C.danger:C.muted,
-                   fontWeight:r.cashVar<0?800:400}),
-                cell(r.cashVar>0?money(r.cashVar):"—",
-                  {color:r.cashVar>0?C.success:C.muted,
-                   fontWeight:r.cashVar>0?800:400}),
+                // Short and Over as their own columns — each is its own sum
+                // across every closed day in the range (see bCashShort/
+                // bCashOver above), NOT derived from the sign of the netted
+                // cashVar, which would hide a real over day sitting inside
+                // an otherwise-short range. Norman asked (2026-12-17) for
+                // these as real rows/columns of their own, not a small
+                // caption sitting under NET INCOME. Both already factor into
+                // NET INCOME itself (short pulls it down, over lifts it up).
+                // Falls back to splitting cashVar by sign only for a month
+                // finalized before cashShort/cashOver existed on the row.
+                (function(){
+                  const _s=r.cashShort!=null?r.cashShort
+                    :(r.cashVar<0?-r.cashVar:0);
+                  return cell(_s>0?money(_s):"—",
+                    {color:_s>0?C.danger:C.muted,fontWeight:_s>0?800:400});
+                })(),
+                (function(){
+                  const _o=r.cashOver!=null?r.cashOver
+                    :(r.cashVar>0?r.cashVar:0);
+                  return cell(_o>0?money(_o):"—",
+                    {color:_o>0?C.success:C.muted,fontWeight:_o>0?800:400});
+                })(),
                 cell(r.value==null?"—":money(r.value),
                   {color:r.value==null?C.muted:C.info}),
                 // Sales − cost of goods − expenses +/- cash short/over. The
@@ -25820,14 +25858,17 @@ function App(){
               line("Total expenses",-(exp+expFixed+expVat),{rule:true,
                 color:(exp+expFixed+expVat)>0?C.danger:C.muted}),
 
-              // Two separate rows, not one signed line — Short and Over are
-              // different things even though only one of them is usually
-              // nonzero for a given period. Both already count toward "Left
-              // after branch costs" below (short pulls it down, over lifts
-              // it up); same source as the all-branches table's two columns.
-              cashVar<0&&line("Cash Short (from Cash Count)",cashVar,
+              // Two separate rows, not one signed line, and each its own sum
+              // (cashShort/cashOver) rather than split off cashVar's sign —
+              // a range with both a short day and an over day shows BOTH
+              // here, instead of the smaller one netting away and vanishing
+              // (found 2026-12-17). Both still count toward "Left after
+              // branch costs" below as the combined cashVar (short pulls it
+              // down, over lifts it up) — same source as the all-branches
+              // table's two columns.
+              cashShort>0&&line("Cash Short (from Cash Count)",-cashShort,
                 {sub:true,color:C.danger}),
-              cashVar>0&&line("Cash Over (from Cash Count)",cashVar,
+              cashOver>0&&line("Cash Over (from Cash Count)",cashOver,
                 {sub:true,color:C.success}),
 
               line("Left after branch costs",left,{big:true,rule:true,
