@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-220000 -->
+<!-- BUILD:20261217-233500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -24971,6 +24971,10 @@ function App(){
             a.sales+=r.sales; a.exp+=r.exp; a.vat+=r.vat||0;
             a.expDaily+=r.expDaily||0; a.expFixed+=r.expFixed||0;
             a.po+=r.po; a.commi+=r.commi||0; a.cashVar+=r.cashVar||0; a.txns+=r.txns;
+            // Short and Over kept as separate running totals (not just one
+            // signed cashVar) so the TOTAL row's two new columns add up the
+            // same way the per-branch columns above read.
+            if(r.cashVar<0)a.cashShort+=-r.cashVar; else if(r.cashVar>0)a.cashOver+=r.cashVar;
             if(r.cogs!=null){
               a.cogs+=r.cogs; a.grossProfit+=r.grossProfit; a.anyCogs=true;
             }
@@ -24979,7 +24983,8 @@ function App(){
             if(r.value!=null){a.value+=r.value; a.anyValue=true;}
             if(r.net!=null)a.net+=r.net; else a.netIncomplete=true;
             return a;
-          },{sales:0,exp:0,vat:0,expDaily:0,expFixed:0,po:0,commi:0,cashVar:0,txns:0,
+          },{sales:0,exp:0,vat:0,expDaily:0,expFixed:0,po:0,commi:0,cashVar:0,
+             cashShort:0,cashOver:0,txns:0,
              cogs:0,grossProfit:0,net:0,value:0,openValue:0,closeValue:0,
              anyCogs:false,anyValue:false,anyOpen:false,anyClose:false,
              netIncomplete:false});
@@ -25015,6 +25020,7 @@ function App(){
               a.sales+=r.sales; a.exp+=r.exp; a.vat+=r.vat||0;
               a.expDaily+=r.expDaily||0; a.expFixed+=r.expFixed||0;
               a.po+=r.po; a.commi+=r.commi||0; a.cashVar+=r.cashVar||0; a.txns+=r.txns;
+              if(r.cashVar<0)a.cashShort+=-r.cashVar; else if(r.cashVar>0)a.cashOver+=r.cashVar;
               if(r.cogs!=null){
                 a.cogs+=r.cogs; a.grossProfit+=r.grossProfit; a.anyCogs=true;
               }
@@ -25023,7 +25029,8 @@ function App(){
               if(r.value!=null){a.value+=r.value; a.anyValue=true;}
               if(r.net!=null)a.net+=r.net; else a.netIncomplete=true;
               return a;
-            },{sales:0,exp:0,vat:0,expDaily:0,expFixed:0,po:0,commi:0,cashVar:0,txns:0,
+            },{sales:0,exp:0,vat:0,expDaily:0,expFixed:0,po:0,commi:0,cashVar:0,
+               cashShort:0,cashOver:0,txns:0,
                cogs:0,grossProfit:0,net:0,value:0,openValue:0,closeValue:0,
                anyCogs:false,anyValue:false,anyOpen:false,anyClose:false,
                netIncomplete:false});
@@ -25078,7 +25085,7 @@ function App(){
           // and look like a real (lower) figure instead of a partial one.
           const allNet=wideRows.length>0&&!wTot.netIncomplete;
 
-          const COLW="180px 106px 110px 110px 100px 100px 100px 100px 108px 118px 100px 110px";
+          const COLW="180px 106px 110px 110px 100px 100px 100px 100px 108px 118px 92px 92px 100px 110px";
           const cell=(v,style)=>h("div",{style:Object.assign(
             {fontSize:13,textAlign:"right"},style||{})},v);
           const money=(v)=>"₱"+peso(v);
@@ -25439,7 +25446,7 @@ function App(){
               borderBottom:"1px solid "+C.border}},
               ["BRANCH","SALES","OPENING STOCK","ENDING STOCK","COST OF GOODS",
                "GROSS PROFIT","PURCHASED","COMMI INCOME","DAILY OPEX",
-               "MONTHLY FIXED","ITEM VALUE","NET INCOME"]
+               "MONTHLY FIXED","CASH SHORT","CASH OVER","ITEM VALUE","NET INCOME"]
                 .map((hh,i)=>h("div",{key:hh,style:{fontSize:10,fontWeight:700,
                   color:C.muted,letterSpacing:1,
                   textAlign:i?"right":"left"}},hh))),
@@ -25494,25 +25501,30 @@ function App(){
                     color:r.expFixed>0?C.text:C.muted}},money(r.expFixed)),
                   r.vat>0?h("div",{style:{fontSize:10,color:C.muted}},
                     "+VAT/2307 "+money(r.vat)):null),
+                // Short and Over as their own columns, split from one signed
+                // number (cashVar<0 = short, >0 = over) — Norman asked
+                // (2026-12-17) for these as real rows/columns of their own,
+                // not a small caption sitting under NET INCOME. Both already
+                // factor into NET INCOME itself (short pulls it down, over
+                // lifts it up) — shown here as plain magnitudes so it is
+                // clear how much of each, same source as the single-branch
+                // statement (cash_counts, isClosing records in range).
+                cell(r.cashVar<0?money(-r.cashVar):"—",
+                  {color:r.cashVar<0?C.danger:C.muted,
+                   fontWeight:r.cashVar<0?800:400}),
+                cell(r.cashVar>0?money(r.cashVar):"—",
+                  {color:r.cashVar>0?C.success:C.muted,
+                   fontWeight:r.cashVar>0?800:400}),
                 cell(r.value==null?"—":money(r.value),
                   {color:r.value==null?C.muted:C.info}),
-                // Sales − cost of goods − expenses. The real take-home figure
-                // Norman is after — needs cost of goods loaded first (the
-                // button above), same as that column, so it is a dash until
-                // then rather than a number quietly missing COGS.
-                h("div",{style:{textAlign:"right"}},
-                  h("div",{style:{fontSize:13,fontWeight:800,
-                    color:r.net==null?C.muted:(r.net>=0?C.success:C.danger)}},
-                    r.net==null?"—":money(r.net)),
-                  // Now folded INTO net above (short pulls it down, over
-                  // lifts it up) — shown here too so it's clear where part
-                  // of the move in NET came from. Comes straight from the
-                  // Z-Reading drawer count, already backed by the crew's
-                  // required reason (see Reports for the name + note behind
-                  // each figure).
-                  r.cashVar?h("div",{style:{fontSize:10,
-                    color:r.cashVar>=0?C.success:C.danger}},
-                    "Cash "+(r.cashVar>=0?"over +":"short −")+money(Math.abs(r.cashVar))+" (in Net)"):null)
+                // Sales − cost of goods − expenses +/- cash short/over. The
+                // real take-home figure Norman is after — needs cost of
+                // goods loaded first (the button above), same as that
+                // column, so it is a dash until then rather than a number
+                // quietly missing COGS.
+                cell(r.net==null?"—":money(r.net),
+                  {fontWeight:800,
+                   color:r.net==null?C.muted:(r.net>=0?C.success:C.danger)})
               );
             }),
             h("div",{style:{display:"grid",gridTemplateColumns:COLW,gap:8,
@@ -25532,15 +25544,15 @@ function App(){
                   money(wTot.expFixed)),
                 wTot.vat>0?h("div",{style:{fontSize:10,color:C.muted}},
                   "+VAT/2307 "+money(wTot.vat)):null),
+              cell(wTot.cashShort>0?money(wTot.cashShort):"—",
+                {fontWeight:800,color:wTot.cashShort>0?C.danger:C.muted}),
+              cell(wTot.cashOver>0?money(wTot.cashOver):"—",
+                {fontWeight:800,color:wTot.cashOver>0?C.success:C.muted}),
               cell(wTot.anyValue?money(wTot.value):"—",
                 {fontWeight:800,color:C.info}),
-              h("div",{style:{textAlign:"right"}},
-                h("div",{style:{fontSize:13,fontWeight:900,
-                  color:allNet?(wTot.net>=0?C.success:C.danger):C.muted}},
-                  allNet?money(wTot.net):"—"),
-                wTot.cashVar?h("div",{style:{fontSize:10,
-                  color:wTot.cashVar>=0?C.success:C.danger}},
-                  "Cash "+(wTot.cashVar>=0?"over +":"short −")+money(Math.abs(wTot.cashVar))+" (in Net)"):null)),
+              cell(allNet?money(wTot.net):"—",
+                {fontWeight:900,
+                 color:allNet?(wTot.net>=0?C.success:C.danger):C.muted})),
             )),
 
             // ── COMPANY SUMMARY: tax, sinking fund, profit share ──
@@ -25808,10 +25820,15 @@ function App(){
               line("Total expenses",-(exp+expFixed+expVat),{rule:true,
                 color:(exp+expFixed+expVat)>0?C.danger:C.muted}),
 
-              cashVar!==0&&line(cashVar>=0
-                  ?"Cash Over (from Cash Count)"
-                  :"Cash Short (from Cash Count)",
-                cashVar,{sub:true,color:cashVar>=0?C.success:C.danger}),
+              // Two separate rows, not one signed line — Short and Over are
+              // different things even though only one of them is usually
+              // nonzero for a given period. Both already count toward "Left
+              // after branch costs" below (short pulls it down, over lifts
+              // it up); same source as the all-branches table's two columns.
+              cashVar<0&&line("Cash Short (from Cash Count)",cashVar,
+                {sub:true,color:C.danger}),
+              cashVar>0&&line("Cash Over (from Cash Count)",cashVar,
+                {sub:true,color:C.success}),
 
               line("Left after branch costs",left,{big:true,rule:true,
                 color:left>=0?C.success:C.danger})),
