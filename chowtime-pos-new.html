@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261219-180000 -->
+<!-- BUILD:20261219-181500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -19079,7 +19079,14 @@ function App(){
     );
   }
 
-  return h("div",{style:{display:"flex",height:"100vh",background:C.bg,fontFamily:"'Segoe UI',system-ui,sans-serif",overflow:"hidden"}},
+  // 100vh on a mobile browser is sized for the FULL screen, address bar
+  // included — when that bar is showing (very common in landscape, where
+  // it eats a bigger share of a shorter screen), the real visible area is
+  // shorter than this box, so its last bit of content sits below the fold
+  // with no scroll that reaches it. Rotating to portrait only "fixes" it
+  // by coincidence, because the address bar then eats a smaller share of
+  // a taller screen. 100dvh tracks the actual visible height instead.
+  return h("div",{style:{display:"flex",height:"100dvh",background:C.bg,fontFamily:"'Segoe UI',system-ui,sans-serif",overflow:"hidden"}},
 
     // VERSION GATE — blocks the whole app until this branch refreshes to
     // the build everyone else has already moved to.
@@ -19108,7 +19115,7 @@ function App(){
     // SIDEBAR
     h("div",{style:{width:(narrow&&!navOpen)?58:192,background:"#FFFFFF",
       borderRight:"1px solid #E6E6E6",display:"flex",flexDirection:"column",
-      flexShrink:0,height:"100vh",position:"relative",
+      flexShrink:0,height:"100dvh",position:"relative",
       transition:"width .15s ease",overflowX:"hidden",zIndex:30}},
       narrow&&h("button",{onClick:()=>setNavOpen(o=>!o),
         title:navOpen?"Collapse menu":"Expand menu",
