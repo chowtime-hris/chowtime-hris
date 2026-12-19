@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261219-161500 -->
+<!-- BUILD:20261219-164500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -20042,7 +20042,14 @@ function App(){
               // matters is how many days were closed at all, and what they
               // came to together.
               const zRows=(zHistAll||[]).filter(r=>r.branch===b.id&&_inR(r.date));
-              const zVar=zRows.reduce((t,r)=>t+(Number(r.shortOver)||0),0);
+              // Cash Count (cash_counts) overrides each day's saved
+              // shortOver here too, same as P&L/Z-Reading/Reports — one
+              // source for this figure everywhere (2026-12-19).
+              const zVar=zRows.reduce((t,r)=>{
+                const cn=(cashCounts||[]).find(x=>x.branch===r.branch
+                  &&x.date===r.date&&x.variance!==undefined);
+                return t+(cn?(Number(cn.variance)||0):(Number(r.shortOver)||0));
+              },0);
               const spanDays=(brFrom&&brTo)
                 ? Math.max(1,Math.round((new Date(brTo)-new Date(brFrom))/86400000)+1)
                 : null;
@@ -21620,7 +21627,21 @@ function App(){
             .filter(r=>!repTo||(r.date||"")<=repTo)
             .filter(r=>!repSrch||(r.date||"").includes(repSrch)
               ||String(r.branch||"").toLowerCase().includes(repSrch.toLowerCase()))
-            .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+            .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))
+            // Cash Count (cash_counts) overrides this archive's own saved
+            // Short/Over the same way it now does on the Z-Reading page and
+            // the P&L — one source for this figure everywhere, confirmed
+            // needed 2026-12-19 (WSFP, Dec 10 showed two different saved
+            // numbers for the same already-closed day before this).
+            .map(r=>{
+              const cn=(cashCounts||[]).find(x=>x.branch===r.branch
+                &&x.date===r.date&&x.variance!==undefined);
+              return cn?Object.assign({},r,{
+                shortOver:Math.round((Number(cn.variance)||0)*100)/100,
+                countedCash:Math.round((Number(cn.totalCash)||0)*100)/100,
+                countedBy:cn.countedBy||r.countedBy,
+                varianceNote:cn.note||r.varianceNote}):r;
+            });
           const bName=(id)=>(branches.find(b=>b.id===id)||{}).full||id;
 
           // One row per day, exactly the figures the Z-Reading shows.
@@ -21982,6 +22003,28 @@ function App(){
                 totalCash:saved.cashOnHand,
                 scPwd:(Number(saved.scTxns)||0)+(Number(saved.pwdTxns)||0)})
             : live;
+          // Cash Count (cash_counts — the literal counted drawer) is now the
+          // one and only source for SHORT/OVER and Counted Cash everywhere,
+          // including here — matching what P&L already reads. Overridden
+          // after the saved/live choice above so it applies whichever
+          // branch ran. Norman confirmed 2026-12-19 (WSFP, Dec 10: Cash
+          // Count said −₱356.10, this page's OWN saved daily_sales reading
+          // said +₱3.90 for the exact same already-closed day) that the two
+          // genuinely drift apart over time — not just a "today, still
+          // live" timing gap — so neither one gets to keep its own number.
+          const cnForDate=(cashCounts||[])
+            .find(x=>x.branch===zBr&&x.date===(zSel||localDate())
+              &&x.variance!==undefined);
+          if(cnForDate){
+            zd.shortOver=Math.round((Number(cnForDate.variance)||0)*100)/100;
+            // Counted Cash only (the actual physical count) — NOT the
+            // "EXPECTED CASH" banner/TOTAL CASH figure above, which is a
+            // calculated number and stays as-is; only what gets compared
+            // against it (Short/Over) and the Counted Cash row change here.
+            zd.countedCash=Math.round((Number(cnForDate.totalCash)||0)*100)/100;
+            zd.countedBy=cnForDate.countedBy||zd.countedBy||"";
+            zd.varianceNote=cnForDate.note||zd.varianceNote||"";
+          }
           const isSaved=!!saved;
           return h("div",null,
             // Which branch am I looking at — owner and commissary only
