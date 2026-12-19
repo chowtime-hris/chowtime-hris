@@ -166,7 +166,7 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
 /* face loading */
 .model-loading{background:rgba(26,111,168,.1);border:1px solid rgba(26,111,168,.25);border-radius:10px;padding:10px 14px;font-size:12px;color:#6A1B9A;display:none;}
 </style>
-<!-- BUILD:20261219-213500 -->
+<!-- BUILD:20261219-215000 -->
 </head>
 <body>
 
@@ -890,7 +890,12 @@ function ssRenderShiftCard(){
   let html='';
   for(let i=0;i<14;i++){
     const d=new Date(today); d.setDate(d.getDate()+i);
-    const dStr=d.toISOString().slice(0,10);
+    // NOT d.toISOString() — that converts to UTC first, and PHT is 8 hours
+    // ahead, so every local midnight before 8am UTC rolls back to the PREVIOUS
+    // calendar day. The row labeled "Dec 21" was silently looking up (and
+    // would have saved a switch request against) Dec 20's shift instead —
+    // every single day, for everyone. Built the same safe way ssToday() is.
+    const dStr=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     if(i===0) html+='<div class="ss-week-hdr">Ngayong Linggo</div>';
     if(i===7) html+='<div class="ss-week-hdr">Susunod na Linggo</div>';
     const assigned = ssGetShiftForDay(empId, d.getDay(), dStr);
