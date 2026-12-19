@@ -166,7 +166,7 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
 /* face loading */
 .model-loading{background:rgba(26,111,168,.1);border:1px solid rgba(26,111,168,.25);border-radius:10px;padding:10px 14px;font-size:12px;color:#6A1B9A;display:none;}
 </style>
-<!-- BUILD:20261219-211500 -->
+<!-- BUILD:20261219-213500 -->
 </head>
 <body>
 
@@ -878,6 +878,15 @@ function ssRenderShiftCard(){
   // 14-day schedule: this week + next week
   const dowNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const today = new Date(ssToday()+'T00:00:00');
+  // Short label for a branch-mate's shift that day — same source as the
+  // employee's own row (ssGetShiftForDay), just a terser rendering since
+  // this repeats once per co-worker, per day.
+  const shortLabel=(assigned)=>{
+    if(assigned==='REST') return '😴 Rest Day';
+    if(assigned && assigned.id) return (assigned.label||'')+' '+assigned.name+' ('+assigned.start+'–'+assigned.end+')';
+    return '— Off —';
+  };
+  const branchMates=(window.employees||[]).filter(e=>e&&e.id&&e.id!==empId&&(e.branch||'')===(emp.branch||''));
   let html='';
   for(let i=0;i<14;i++){
     const d=new Date(today); d.setDate(d.getDate()+i);
@@ -888,9 +897,19 @@ function ssRenderShiftCard(){
     let label='<span style="color:#5A5A5A;">— Off —</span>';
     if(assigned==='REST') label='😴 Rest Day';
     else if(assigned && assigned.id) label=`<span style="color:${assigned.color||'inherit'}">${assigned.label||''} ${assigned.name}</span> <span style="color:#5A5A5A;font-weight:400;">(${assigned.start}–${assigned.end})</span>`;
-    html+=`<div class="ss-row${i===0?' today':''}">
-      <div><span class="ss-dow">${dowNames[d.getDay()]}</span>${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}</div>
-      <div class="ss-shift">${label}</div>
+    // Co-workers' own shift that same day — context for whoever's thinking
+    // about asking for a switch, not just their own side of it.
+    const mates = branchMates.length
+      ? '<div style="font-size:11px;color:#5A5A5A;margin-top:3px;">'
+        + branchMates.map(m=>m.name+': '+shortLabel(ssGetShiftForDay(m.id,d.getDay(),dStr))).join(' &middot; ')
+        + '</div>'
+      : '';
+    html+=`<div class="ss-row${i===0?' today':''}" style="display:block;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div><span class="ss-dow">${dowNames[d.getDay()]}</span>${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}</div>
+        <div class="ss-shift">${label}</div>
+      </div>
+      ${mates}
     </div>`;
   }
   document.getElementById('ss-schedule-list').innerHTML = html;
