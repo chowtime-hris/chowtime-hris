@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261217-140500 -->
+<!-- BUILD:20261219-211500 -->
 </head>
 <body>
 
@@ -3081,8 +3081,18 @@ window.submitSwitchRequest = submitSwitchRequest;
 function approveSwitchRequest(id){
   const r = shiftSwitchRequests[id];
   if(!r || r.status!=='pending') return;
+  // Kiosk already worked out (at submission time) whether a branch partner
+  // needs to move too, and showed THAT partner the exact swap for their own
+  // Accept/Decline — so this is never decided here, only trusted once agreed.
+  // A partner who hasn't answered yet means this can't be approved: there's
+  // no "auto-switch the partner anyway" fallback the way there used to be.
+  if(r.needsPartnerAck && r.partnerStatus!=='accepted'){
+    alert('Hintayin munang sagutin ni '+(r.partnerName||'ang partner')+' bago ito ma-approve.');
+    return;
+  }
   if(!confirm('Approve this switch?\n\n'+r.empName+' — '+r.dateStr+'\n'
       +r.currentShiftLabel+' → '+r.requestedLabel
+      +(r.needsPartnerAck?'\n'+r.partnerName+' — '+r.partnerCurShiftLabel+' → '+r.partnerNewShiftLabel+' (already agreed to in Kiosk)':'')
       +(r.note?'\n\nNote: '+r.note:'')
       +'\n\nThis updates the schedule for that ONE day only.')) return;
   const approver = (load('ssrApproverName')||prompt('Your name (for the approval log):','')||'Admin').trim()||'Admin';
@@ -3093,31 +3103,22 @@ function approveSwitchRequest(id){
   if(!empShifts[r.empId].dates) empShifts[r.empId].dates = {};
   empShifts[r.empId].dates[r.dateStr] = r.requestedShift;
 
-  // A branch with only 2 crew has nobody left to split the day with once one
-  // of them is off — the other one has to cover the whole day solo. So an
-  // approved Rest Day request auto-switches their one remaining partner to
-  // that branch's "Straight" shift for that same date, same as if an admin
-  // had edited it by hand. Only fires for a REST request, only when the
-  // branch has exactly 2 people, and only if that branch (or chain-wide) has
-  // a Straight-type shift set up — otherwise nothing is silently skipped;
-  // Norman gets told so he can apply it himself.
+  // The partner's side of the swap was already fixed and accepted in Kiosk
+  // (ssFindPartnerPlan / ssRespondPartnerAck) — all that's left is writing
+  // it to the schedule, together with the requester's own side, on this one
+  // final approval. When Kiosk couldn't identify a partner at all (3+ crew
+  // at the branch, or no matching shift type set up), nothing is silently
+  // skipped — Norman is told so he can check coverage by hand.
   let afterApproveAlert = '';
-  if(r.requestedShift === 'REST'){
-    const branchEmps = employees.filter(e => e && e.id && (e.branch||'') === (r.branch||''));
-    if(branchEmps.length === 2){
-      const partner = branchEmps.find(e => e.id !== r.empId);
-      const straightDef = getShiftDefs().find(sd => sd.branch===r.branch && inferShiftType(sd)==='straight')
-        || getShiftDefs().find(sd => !sd.branch && inferShiftType(sd)==='straight');
-      if(partner && straightDef){
-        if(!empShifts[partner.id]) empShifts[partner.id] = {type:'rotation',rotation:{},restDay:null,dates:{}};
-        if(!empShifts[partner.id].dates) empShifts[partner.id].dates = {};
-        empShifts[partner.id].dates[r.dateStr] = straightDef.id;
-        afterApproveAlert = '✅ '+partner.name+' was auto-set to Straight Duty for '+r.dateStr+' — only 2 crew at '+(r.branch||'this branch')+', so they cover the whole day solo.';
-      } else if(partner && !straightDef){
-        afterApproveAlert = '⚠ '+r.empName+'\'s Rest Day is approved, but '+(r.branch||'this branch')+' has no "Straight" shift type set up — '
-          +partner.name+' was NOT auto-switched. Set one up in Shift Scheduler, then update '+partner.name+'\'s schedule for '+r.dateStr+' by hand.';
-      }
-    }
+  if(r.needsPartnerAck && r.partnerStatus==='accepted' && r.partnerId){
+    if(!empShifts[r.partnerId]) empShifts[r.partnerId] = {type:'rotation',rotation:{},restDay:null,dates:{}};
+    if(!empShifts[r.partnerId].dates) empShifts[r.partnerId].dates = {};
+    empShifts[r.partnerId].dates[r.dateStr] = r.partnerNewShiftVal;
+    afterApproveAlert = '✅ '+(r.partnerName||'Partner')+' was also set to '+(r.partnerNewShiftLabel||'their new shift')
+      +' for '+r.dateStr+' — already agreed to in Kiosk.';
+  }else if(!r.needsPartnerAck){
+    afterApproveAlert = 'ℹ️ No branch partner was auto-identified for this one (not exactly 2 crew at '
+      +(r.branch||'this branch')+', or no matching shift type set up) — check coverage for '+r.dateStr+' by hand if needed.';
   }
 
   save('empShifts', empShifts);
@@ -3181,11 +3182,18 @@ function renderSwitchRequests(){
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:16px;color:var(--muted);">No '+(filter==='all'?'':filter+' ')+'requests.</td></tr>';
     return;
   }
-  const statusBadge = r => r.status==='pending'
-    ? '<span style="background:#fff3cd;color:#8a6d00;padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">⏳ Pending</span>'
-    : r.status==='approved'
-    ? '<span style="background:#d4edda;color:var(--green);padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">✅ Approved</span>'
-    : '<span style="background:#fde8e6;color:var(--red);padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">🚫 Rejected</span>';
+  const statusBadge = r => {
+    if(r.status==='pending' && r.needsPartnerAck){
+      return r.partnerStatus==='accepted'
+        ? '<span style="background:#d4edda;color:var(--green);padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">✅ '+(r.partnerName||'Partner')+' agreed</span>'
+        : '<span style="background:#fff3cd;color:#8a6d00;padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">⏳ Waiting for '+(r.partnerName||'partner')+'</span>';
+    }
+    return r.status==='pending'
+      ? '<span style="background:#fff3cd;color:#8a6d00;padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">⏳ Pending</span>'
+      : r.status==='approved'
+      ? '<span style="background:#d4edda;color:var(--green);padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">✅ Approved</span>'
+      : '<span style="background:#fde8e6;color:var(--red);padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;">🚫 Rejected</span>';
+  };
   // Not a hard rule — crew can still submit last-minute (real emergencies
   // don't wait 2 days), this just surfaces which pending ones need a fast
   // decision so they don't sit unread until it's too late to act on.
@@ -3203,8 +3211,11 @@ function renderSwitchRequests(){
     <td style="font-size:11px;color:var(--muted);max-width:160px;">${r.note||'—'}</td>
     <td>${statusBadge(r)}${r.status!=='pending'?'<div style="font-size:10px;color:var(--muted);margin-top:2px;">'+(r.resolvedBy||'')+'</div>':''}</td>
     <td>${r.status==='pending'
-        ? `<button class="btn btn-sm btn-primary" onclick="approveSwitchRequest('${r.id}')">✓ Approve</button>
-           <button class="btn btn-sm btn-danger" style="margin-left:4px;" onclick="rejectSwitchRequest('${r.id}')">✕ Reject</button>`
+        ? ((r.needsPartnerAck && r.partnerStatus!=='accepted')
+            ? `<button class="btn btn-sm btn-primary" disabled title="Waiting on ${r.partnerName||'the partner'}'s own OK in Kiosk first" style="opacity:.5;cursor:not-allowed;">✓ Approve</button>
+               <button class="btn btn-sm btn-danger" style="margin-left:4px;" onclick="rejectSwitchRequest('${r.id}')">✕ Reject</button>`
+            : `<button class="btn btn-sm btn-primary" onclick="approveSwitchRequest('${r.id}')">✓ Approve</button>
+               <button class="btn btn-sm btn-danger" style="margin-left:4px;" onclick="rejectSwitchRequest('${r.id}')">✕ Reject</button>`)
         : '—'}</td>
   </tr>`).join('');
 }

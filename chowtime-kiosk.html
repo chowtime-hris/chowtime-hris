@@ -153,6 +153,12 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
 .ss-submit-btn:disabled{opacity:.45;}
 .ss-msg{margin-top:8px;font-size:12px;text-align:center;}
 .ss-pill{font-size:10px;font-weight:700;padding:2px 8px;border-radius:9px;}
+/* Partner-ack card — a branch partner's own OK on a co-worker's shift swap,
+   required before it ever reaches Norman for final approval. */
+.ss-pa-card{background:#FFF3CD;border:1px solid #FFE69C;border-radius:10px;padding:12px;margin-bottom:12px;}
+.ss-pa-btns{display:flex;gap:8px;margin-top:10px;}
+.ss-pa-accept{flex:1;padding:10px;border-radius:8px;border:none;background:#2E7D32;color:#fff;font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;}
+.ss-pa-decline{flex:1;padding:10px;border-radius:8px;border:none;background:#C62828;color:#fff;font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;}
 .admin-link{margin-top:auto;padding:14px;text-align:center;}
 .admin-link a{color:#5A5A5A;font-size:11px;text-decoration:none;margin:0 8px;}
 .admin-link a:hover{color:#5A5A5A;}
@@ -160,7 +166,7 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
 /* face loading */
 .model-loading{background:rgba(26,111,168,.1);border:1px solid rgba(26,111,168,.25);border-radius:10px;padding:10px 14px;font-size:12px;color:#6A1B9A;display:none;}
 </style>
-<!-- BUILD:20261219-194800 -->
+<!-- BUILD:20261219-211500 -->
 </head>
 <body>
 
@@ -324,6 +330,7 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
        rest of this kiosk. Shown/refreshed from onEmployeeSelect(). -->
   <div class="ss-card" id="shift-ss-card" style="display:none;">
     <div class="log-hdr">📅 Schedule Mo — Ngayong Linggo &amp; Susunod</div>
+    <div id="ss-partnerack-wrap"></div>
     <div id="ss-schedule-list"></div>
     <button type="button" class="ss-toggle-btn" id="ss-toggle-btn" onclick="ssToggleForm()">🔁 Request Shift Switch</button>
     <div class="ss-form" id="ss-form" style="display:none;">
@@ -763,6 +770,72 @@ function ssReqs(){ return window.ssRequests || {}; }
 
 // Mirrors getEmpShiftForDay() in chowtime-payroll.html exactly, so what's
 // shown here always matches the admin app.
+// Same classifier Payroll's Shift Scheduler uses — kept duplicated here
+// (not imported) since this file ships standalone. A shift def's own
+// explicit .type wins; failing that, same name/label keyword fallback.
+function inferShiftType(s){
+  if(s && (s.type==='opening'||s.type==='closing'||s.type==='straight')) return s.type;
+  const n = ((s&&(s.name||s.label))||'').toUpperCase();
+  if(n.includes('STRAIGHT')||n.includes('NONSTOP')||n.includes('NO BREAK')) return 'straight';
+  if(n.includes('CLOS')) return 'closing';
+  return 'opening';
+}
+
+// Works out whether approving THIS request would need a branch partner's
+// shift to move too, and if so exactly what their new shift should become.
+// Deliberately conservative — returns null (no partner step at all, request
+// goes straight to Norman like before this feature existed) unless BOTH:
+// the branch has exactly one other crew member, AND that pairing is a
+// clean, recognizable complement (Rest<->Straight, or an Opening<->Closing
+// swap where the partner is genuinely sitting in the slot being vacated).
+// A 3+-crew branch, or no matching shift type configured, can't be guessed
+// safely, so it's left alone on purpose.
+function ssFindPartnerPlan(emp, dateStr, reqVal, curVal, curLabel){
+  const branchEmps=(window.employees||[]).filter(e=>e&&e.id&&(e.branch||'')===(emp.branch||''));
+  if(branchEmps.length!==2) return null;
+  const partner=branchEmps.find(e=>e.id!==emp.id);
+  if(!partner) return null;
+
+  const reqType = reqVal==='REST' ? 'rest' : inferShiftType(ssDefs().find(s=>s.id===reqVal)||{});
+  const d=new Date(dateStr+'T00:00:00');
+  const partnerAssigned=ssGetShiftForDay(partner.id, d.getDay(), dateStr);
+  const partnerCurType = partnerAssigned==='REST' ? 'rest'
+    : (partnerAssigned && partnerAssigned.id) ? inferShiftType(partnerAssigned) : null;
+  const partnerCurLabel = partnerAssigned==='REST' ? '😴 Rest Day'
+    : (partnerAssigned && partnerAssigned.id)
+      ? (partnerAssigned.label||'')+' '+partnerAssigned.name+' ('+partnerAssigned.start+'–'+partnerAssigned.end+')'
+      : '— Off —';
+  const curType = curVal==='REST' ? 'rest'
+    : curVal ? inferShiftType(ssDefs().find(s=>s.id===curVal)||{}) : null;
+  const straightDef = ()=> ssDefs().find(sd=>sd.branch===emp.branch&&inferShiftType(sd)==='straight')
+    || ssDefs().find(sd=>!sd.branch&&inferShiftType(sd)==='straight');
+
+  let partnerNewVal=null, partnerNewLabel=null;
+  if(reqType==='rest'){
+    // Nobody left to split the day with — the partner has to cover it solo.
+    const sd=straightDef();
+    if(!sd) return null;
+    partnerNewVal=sd.id;
+    partnerNewLabel=(sd.label||'')+' '+sd.name+' ('+sd.start+'–'+sd.end+')';
+  }else if(reqType==='straight'){
+    // Mirror of the above — if this one is covering solo, there's nothing
+    // left for the partner to do that day.
+    partnerNewVal='REST'; partnerNewLabel='😴 Rest Day';
+  }else if(reqType==='opening'){
+    if(partnerCurType!=='closing'||curType!=='closing') return null;
+    partnerNewVal=curVal; partnerNewLabel=curLabel;
+  }else if(reqType==='closing'){
+    if(partnerCurType!=='opening'||curType!=='opening') return null;
+    partnerNewVal=curVal; partnerNewLabel=curLabel;
+  }else{
+    return null;
+  }
+  if(!partnerNewVal) return null;
+  return {partnerId:partner.id, partnerName:partner.name,
+    partnerCurShiftLabel:partnerCurLabel,
+    partnerNewShiftVal:partnerNewVal, partnerNewShiftLabel:partnerNewLabel};
+}
+
 function ssGetShiftForDay(empId, dow, dateStr){
   const a = ssShifts()[empId]; if(!a) return null;
   const defs = ssDefs();
@@ -824,6 +897,7 @@ function ssRenderShiftCard(){
 
   if(ssFormOpen) ssRefreshFormFields();
   ssRenderMyRequests(empId);
+  ssRenderPartnerAck(empId);
 }
 
 function ssRefreshFormFields(){
@@ -882,11 +956,79 @@ function ssRenderMyRequests(empId){
     .sort((a,b)=>(b.requestedAt||'').localeCompare(a.requestedAt||'')).slice(0,8);
   if(!mine.length){ wrap.style.display='none'; return; }
   wrap.style.display='block';
-  list.innerHTML = mine.map(r=>`<div class="ss-row">
-      <div>${r.dateStr}<div style="font-size:11px;color:#5A5A5A;">${r.currentShiftLabel||'—'} → ${r.requestedLabel||'—'}</div></div>
+  list.innerHTML = mine.map(r=>{
+    const waitingNote = (r.status==='pending'&&r.needsPartnerAck)
+      ? `<div style="font-size:11px;color:#7a5500;margin-top:2px;">`
+        +(r.partnerStatus==='accepted'
+          ? '✅ Pumayag si '+(r.partnerName||'partner')+' — hinihintay na ang approval'
+          : '⏳ Hinihintay ang OK ni '+(r.partnerName||'partner'))
+        +`</div>`
+      : '';
+    return `<div class="ss-row">
+      <div>${r.dateStr}<div style="font-size:11px;color:#5A5A5A;">${r.currentShiftLabel||'—'} → ${r.requestedLabel||'—'}</div>${waitingNote}</div>
       <div>${ssPillHTML(r.status)}</div>
+    </div>`;
+  }).join('');
+}
+
+// Shown to a BRANCH PARTNER, not the requester — a co-worker's shift-swap
+// request that would move this employee's own schedule too, sitting here
+// until accepted or declined. Nothing on the schedule changes either way
+// until Norman also gives final approval in Payroll.
+function ssRenderPartnerAck(empId){
+  const wrap = document.getElementById('ss-partnerack-wrap');
+  if(!wrap) return;
+  if(!empId){ wrap.innerHTML=''; return; }
+  const mine = Object.values(ssReqs()).filter(r=>r && r.status==='pending'
+    && r.needsPartnerAck && r.partnerId===empId && r.partnerStatus==='awaiting');
+  if(!mine.length){ wrap.innerHTML=''; return; }
+  wrap.innerHTML = mine.map(r=>`<div class="ss-pa-card">
+      <div style="font-weight:700;margin-bottom:4px;">🔁 Humihiling si ${r.empName||'kasama'} ng palit sa ${r.dateStr}</div>
+      <div style="font-size:12px;">${r.currentShiftLabel||'—'} → ${r.requestedLabel||'—'}</div>
+      ${r.note?`<div style="font-size:12px;color:#5A5A5A;margin-top:2px;">"${r.note}"</div>`:''}
+      <div style="font-size:12px;margin-top:6px;">Kung papayagan mo, ikaw naman ang magiging <b>${r.partnerNewShiftLabel||'—'}</b> sa araw na iyon (dati: ${r.partnerCurShiftLabel||'—'}).</div>
+      <div class="ss-pa-btns">
+        <button type="button" class="ss-pa-accept" onclick="ssRespondPartnerAck('${r.id}',true)">✅ Tanggapin</button>
+        <button type="button" class="ss-pa-decline" onclick="ssRespondPartnerAck('${r.id}',false)">❌ Hindi pwede</button>
+      </div>
     </div>`).join('');
 }
+
+async function ssRespondPartnerAck(id, accept){
+  if(!window._fbDB || !window._fbFns || !window._fbFns.update){
+    alert('⚠️ Walang koneksyon sa server. Subukan ulit.');
+    return;
+  }
+  const r = ssReqs()[id];
+  if(!r){ alert('⚠️ Hindi na available ang request na ito.'); return; }
+  if(accept){
+    if(!confirm('Tanggapin ang palit?\n\nIkaw ay magiging '+(r.partnerNewShiftLabel||'—')
+      +' sa '+r.dateStr+' (dati: '+(r.partnerCurShiftLabel||'—')+').')) return;
+  }else{
+    if(!confirm('Hindi tanggapin ang palit na ito?')) return;
+  }
+  try{
+    const {ref,update} = window._fbFns;
+    const base = ref(window._fbDB,'shiftSwitchRequests/'+id);
+    if(accept){
+      await update(base, {
+        partnerStatus:'accepted', partnerRespondedAt:new Date().toISOString()
+      });
+    }else{
+      // Declining kills the whole request outright — Norman doesn't need
+      // to separately reject something the partner already said no to.
+      await update(base, {
+        partnerStatus:'declined', partnerRespondedAt:new Date().toISOString(),
+        status:'rejected', resolvedAt:new Date().toISOString(),
+        resolvedBy:'(declined by '+(r.partnerName||'partner')+')'
+      });
+    }
+  }catch(e){
+    alert('⚠️ Hindi na-save. Subukan ulit. ('
+      +((e&&e.code)||(e&&e.message)||String(e))+')');
+  }
+}
+window.ssRespondPartnerAck = ssRespondPartnerAck;
 
 async function ssSubmitRequest(){
   const empId = document.getElementById('emp-select')?.value;
@@ -915,6 +1057,8 @@ async function ssSubmitRequest(){
   const currentShiftLabel = assigned==='REST' ? '😴 Rest Day'
     : (assigned && assigned.id) ? (assigned.label||'')+' '+assigned.name+' ('+assigned.start+'–'+assigned.end+')'
     : '— Off —';
+  const curVal = assigned==='REST' ? 'REST' : (assigned && assigned.id) ? assigned.id : '';
+  const partnerPlan = ssFindPartnerPlan(emp, dateStr, reqVal, curVal, currentShiftLabel);
 
   submitBtn.disabled = true;
   submitBtn.textContent = 'Nagpapadala…';
@@ -931,10 +1075,22 @@ async function ssSubmitRequest(){
       empId: empId||'', empName: emp.name||'', branch: emp.branch||'',
       dateStr: dateStr||'', requestedShift: reqVal||'',
       requestedLabel: requestedLabel||'', currentShiftLabel: currentShiftLabel||'',
-      note: note||'', status:'pending', requestedAt: new Date().toISOString()
+      note: note||'', status:'pending', requestedAt: new Date().toISOString(),
+      // When a branch partner would need to move too, nothing gets written
+      // to anyone's actual schedule yet — that only happens once the
+      // partner accepts here AND Norman gives final approval in Payroll.
+      needsPartnerAck: !!partnerPlan,
+      partnerId: partnerPlan?partnerPlan.partnerId:'',
+      partnerName: partnerPlan?partnerPlan.partnerName:'',
+      partnerCurShiftLabel: partnerPlan?partnerPlan.partnerCurShiftLabel:'',
+      partnerNewShiftVal: partnerPlan?partnerPlan.partnerNewShiftVal:'',
+      partnerNewShiftLabel: partnerPlan?partnerPlan.partnerNewShiftLabel:'',
+      partnerStatus: partnerPlan?'awaiting':''
     });
     msg.style.color='#2E7D32';
-    msg.textContent='✅ Naipadala! Hintayin na lang ma-approve.';
+    msg.textContent = partnerPlan
+      ? '✅ Naipadala! Kailangan munang sagutin ni '+partnerPlan.partnerName+', tapos hintayin na ma-approve.'
+      : '✅ Naipadala! Hintayin na lang ma-approve.';
     document.getElementById('ss-note').value='';
     reqSel.value='';
     // Button stays disabled on success — the form closes right after anyway
@@ -1425,7 +1581,7 @@ window.onEmployeeSelect=onEmployeeSelect;
 <!-- Firebase module -->
 <script type="module">
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import{getDatabase,ref,push,set,onValue}from'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
+import{getDatabase,ref,push,set,update,onValue}from'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
 
 // ── Firebase config — hardcoded so it always connects ──
 // ─── TENANTS ─────────────────────────────────────────────
@@ -1652,7 +1808,7 @@ if(!fbCfg?.apiKey||!fbCfg?.databaseURL){
     // happens to be cached on this device.
     const app=initializeApp(HARDCODED_FB_CFG);
     const db=getDatabase(app);
-    window._fbDB=db; window._fbFns={ref,push,set};
+    window._fbDB=db; window._fbFns={ref,push,set,update};
     window.setLoadingProgress && window.setLoadingProgress(65,'Loading employees…');
 
     // ── RECOVER PUNCHES STUCK IN LOCALSTORAGE ────────────────────────
