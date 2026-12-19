@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261217-235500 -->
+<!-- BUILD:20261219-153000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -25873,6 +25873,36 @@ function App(){
 
               line("Left after branch costs",left,{big:true,rule:true,
                 color:left>=0?C.success:C.danger})),
+
+            // Breakdown of exactly which closed days the Cash Short/Cash
+            // Over lines above add up from — added 2026-12-19 so a figure
+            // like "Cash Over ₱7,690.30" can be checked date by date
+            // without going through Z-Reading one day at a time. Each line
+            // is one closed Cash Count record (cash_counts, isClosing)
+            // inside the selected range, in its own right — this is the
+            // same list bCashVarMatches/cashVarMatches sum, just not summed.
+            cashVarMatches.length>0&&h("div",{style:{background:"#FAFAFA",
+                border:"1px solid "+C.border,borderRadius:11,
+                padding:"10px 13px",marginBottom:12}},
+              h("div",{style:{fontSize:12,fontWeight:800,color:C.muted,
+                marginBottom:6}},
+                "Cash Short/Over — closed days in this range ("
+                  +cashVarMatches.length+")"),
+              cashVarMatches.slice().sort((a,b)=>String(a.date||"")
+                  .localeCompare(String(b.date||"")))
+                .map((r,i)=>{
+                  const v=Number(r.variance)||0;
+                  return h("div",{key:i,style:{display:"flex",
+                    justifyContent:"space-between",fontSize:12,
+                    padding:"3px 0",
+                    borderTop:i>0?"1px solid "+C.border:"none"}},
+                    h("span",{style:{color:C.muted}},r.date),
+                    h("span",{style:{fontWeight:700,
+                      color:Math.abs(v)<0.01?C.muted
+                        :(v>0?C.success:C.danger)}},
+                      Math.abs(v)<0.01?"balanced"
+                        :((v>0?"+":"−")+"₱"+peso(Math.abs(v)))));
+                })),
 
             // Without a captured month-end value the movement working cannot
             // run at all, so the page says what is missing and offers to take
