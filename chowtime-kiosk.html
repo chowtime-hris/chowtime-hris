@@ -160,7 +160,7 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
 /* face loading */
 .model-loading{background:rgba(26,111,168,.1);border:1px solid rgba(26,111,168,.25);border-radius:10px;padding:10px 14px;font-size:12px;color:#6A1B9A;display:none;}
 </style>
-<!-- BUILD:20261217-095000 -->
+<!-- BUILD:20261219-194800 -->
 </head>
 <body>
 
@@ -921,20 +921,34 @@ async function ssSubmitRequest(){
   try{
     const {ref,push,set} = window._fbFns;
     const newRef = push(ref(window._fbDB,'shiftSwitchRequests'));
+    // Firebase's set() rejects the WHOLE write if even one field comes out
+    // undefined (e.g. an employee record saved without a "name") — and it
+    // throws before anything is sent, so partial data is never the issue.
+    // Guard every field here, not just empName, so one odd employee record
+    // can't silently block this for them again.
     await set(newRef, {
       id: newRef.key,
-      empId, empName: emp.name, branch: emp.branch||'',
-      dateStr, requestedShift: reqVal, requestedLabel, currentShiftLabel,
-      note, status:'pending', requestedAt: new Date().toISOString()
+      empId: empId||'', empName: emp.name||'', branch: emp.branch||'',
+      dateStr: dateStr||'', requestedShift: reqVal||'',
+      requestedLabel: requestedLabel||'', currentShiftLabel: currentShiftLabel||'',
+      note: note||'', status:'pending', requestedAt: new Date().toISOString()
     });
     msg.style.color='#2E7D32';
     msg.textContent='✅ Naipadala! Hintayin na lang ma-approve.';
     document.getElementById('ss-note').value='';
     reqSel.value='';
+    // Button stays disabled on success — the form closes right after anyway
+    // (ssToggleForm below), and leaving it enabled for that ~1.8s window was
+    // exactly the gap a double-tap could slip through to send two requests.
     setTimeout(()=>{ ssToggleForm(); msg.textContent=''; }, 1800);
+    return;
   }catch(e){
     msg.style.color='#C62828';
-    msg.textContent='⚠️ Hindi naipadala. Subukan ulit.';
+    // Shown in full on purpose — no console/F12 on a tablet, so this line
+    // is the only way to see WHY it failed if it ever happens again
+    // (e.g. a Firebase rules rejection vs. something else).
+    msg.textContent='⚠️ Hindi naipadala. Subukan ulit. ('
+      +((e&&e.code)||(e&&e.message)||String(e))+')';
   }
   submitBtn.disabled = false;
   submitBtn.textContent = '📨 Ipadala ang Request';
@@ -1512,13 +1526,18 @@ function ctScreen(title, sub, fields, actionLabel, onSubmit, secondary){
 
     const err = wrap.querySelector('#ctErr');
     const fail = (msg)=>{ err.textContent = msg; err.style.display = 'block'; };
+    const goBtn = wrap.querySelector('#ctGo');
+    let goBusy = false;
     const go = async ()=>{
+      if(goBusy) return;          // a fast double-tap must not fire onSubmit twice
+      goBusy = true; goBtn.disabled = true;
       const vals = {};
       fields.forEach(f=>{ vals[f.id] = wrap.querySelector('#'+f.id).value; });
       const res = await onSubmit(vals, fail);
-      if(res){ wrap.remove(); resolve(true); }
+      if(res){ wrap.remove(); resolve(true); return; }
+      goBusy = false; goBtn.disabled = false;  // failed — let them fix and retry
     };
-    wrap.querySelector('#ctGo').onclick = go;
+    goBtn.onclick = go;
     if(secondary){
       wrap.querySelector('#ctAlt').onclick = async ()=>{
         wrap.remove();
@@ -1911,7 +1930,7 @@ if(!fbCfg?.apiKey||!fbCfg?.databaseURL){
     // — which build, which database, which branch it thinks it is, how many
     // people it can see — was only answerable by standing in front of it.
     const BRANCH=fbCfg.branch||'Kiosk';
-    const KIOSK_BUILD = '20260916-092000';
+    const KIOSK_BUILD = '20261217-150000'; // keep in sync with the BUILD comment above
     const hb=()=>set(ref(db,`devices/${BRANCH.replace(/[^a-zA-Z0-9]/g,'_')}`),{
       name:BRANCH, lastSeen:Date.now(), type:'kiosk', online:true,
       build:KIOSK_BUILD,
@@ -1944,6 +1963,6 @@ if(!fbCfg?.apiKey||!fbCfg?.databaseURL){
 startCamera();
 loadFaceModels();
 </script>
-<div id="buildStamp" style="text-align:center;padding:14px 8px;font-size:11px;color:#5A5A5A">Chowtime Kiosk · 20261217-095000</div>
+<div id="buildStamp" style="text-align:center;padding:14px 8px;font-size:11px;color:#5A5A5A">Chowtime Kiosk · 20261217-150000</div>
 </body>
 </html>
