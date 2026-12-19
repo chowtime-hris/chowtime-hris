@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261219-221500 -->
+<!-- BUILD:20261219-225500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -1586,7 +1586,7 @@ function buildEscPosZ(zd,branchName,cashier,cs,paperSize,isZ){
   a(row("CARRIED TO TOMORROW","P"+n(zd.carriedForward!=null?zd.carriedForward
     :Math.max(0,(zd.countedCash||0)-(zd.remittanceCounted||0)))));
   a([ESC,0x45,0x00]);
-  a(ln("Opening fund bukas."));
+  a(ln("Opening fund tomorrow."));
   a(dash());
 
   a(ln("PAYMENT BREAKDOWN"));
@@ -3437,14 +3437,20 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
   const expectedCash = openingFund + todaySales + cashIn
     - cashOut - todayExpenses;
   const variance = totalCash - expectedCash;
-  // Used to lock once you moved past Step 2 ("Next → Remittance"), so a
-  // branch account couldn't see the short/over at Review, go back, and
-  // adjust the count to match. Removed at Norman's request — any account
-  // (manager or the main/company account) needs to be able to go back and
-  // correct a miscount any time before the day is actually closed; only
-  // the stop on editing an ALREADY-CLOSED day (todayClosed, above/below —
-  // that one needs an explicit Amend) stays in place.
-  const countEditable = true;
+  // Re-added 2026-12-19, the opposite way from how the note just above used
+  // to read: without this, a branch account could count, see SHORT/OVER at
+  // Review, tap "← Back" to Step 2, and quietly shave the denominations
+  // until the variance disappeared — no warning, no trace. Now "Next →
+  // Remittance" (the step-nav button further down) confirms first, plainly
+  // telling them the count locks from here; on OK it sets countLocked true
+  // and these denomination inputs go read-only from then on, even when
+  // they go back to look. A genuine miscount caught after that point has
+  // no in-flow undo — same tradeoff that existed before this was removed —
+  // but it stops "saw it was over, went back, fixed it" happening with
+  // nothing to show for it. The stop on editing an ALREADY-CLOSED day
+  // (todayClosed, above/below — needs an explicit Amend) still stands on
+  // top of this, unchanged.
+  const countEditable = !countLocked;
   // Same bar the Step-4 wizard button enforces — hoisted so the header's
   // "🏁 Close Store" shortcut can't skip past it. That shortcut used to call
   // saveCashCount(true) directly with no checks at all, which made the
@@ -3525,7 +3531,7 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
       // or P&L, because that's built from the Z-Reading's "Close Day", not
       // from this save. Said plainly, right when it matters most.
       showT(amending?"Amendment saved ✓"
-        :(isClosing?"Saved! ₱"+peso(closingBalance)+" carried over. Ngayon, pumunta sa Z-Reading at i-click ang 'Close Day' para makumpleto ✓"
+        :(isClosing?"Saved! ₱"+peso(closingBalance)+" carried over. Now go to Z-Reading and click 'Close Day' to complete it ✓"
           :"Cash count saved ✓"),isClosing?"warn":"ok");
       return true;
     }catch(e){showT("Save failed","err");console.error(e);}
@@ -3669,7 +3675,7 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
       h("div",{style:{background:"#fff",borderRadius:12,border:"1px solid "+C.border,padding:"16px",marginBottom:12}},
         h("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:10}},
           h("span",{style:{fontSize:20}},"🔒"),
-          h("b",{style:{fontSize:15}},"Naka-close na ang araw na ito")),
+          h("b",{style:{fontSize:15}},"This day is already closed")),
         h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,fontSize:13}},
           h("div",null,h("div",{style:{color:C.muted,fontSize:11}},"COUNTED CASH"),h("b",null,"₱"+peso(tc.totalCash))),
           h("div",null,h("div",{style:{color:C.muted,fontSize:11}},"SHORT/OVER"),
@@ -3698,7 +3704,7 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
               style:{padding:"9px 14px",background:"#FFF3CD",border:"1px solid #FFE69C",borderRadius:8,fontSize:13,fontWeight:700,cursor:"pointer",color:"#7a5500"}},
               "✏️ Amend (Owner)")
             : h("div",{style:{fontSize:12,color:C.muted,alignSelf:"center"}},
-                "Kontakin ang Owner kung may kailangang itama dito.")
+                "Contact the Owner if anything here needs to be corrected.")
         )
       )
     );
@@ -4116,11 +4122,11 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
         // so this is the only place a short/over ever gets tied to a real
         // person instead of just "whoever's logged in."
         ccStep===4&&h("div",{style:{background:"#fff",borderRadius:12,border:"1px solid "+C.border,padding:"13px 15px",marginBottom:10}},
-          h("div",{style:{fontSize:12,fontWeight:700,color:C.muted,marginBottom:5,letterSpacing:1}},"SINO ANG BUMILANG? (required)"),
+          h("div",{style:{fontSize:12,fontWeight:700,color:C.muted,marginBottom:5,letterSpacing:1}},"WHO COUNTED? (required)"),
           h("input",{value:counterName,
             onChange:e=>{setCounterName(e.target.value);
               try{localStorage.setItem("ctCounterName_"+branchId,e.target.value);}catch(err){}},
-            placeholder:"Pangalan mo",
+            placeholder:"Your name",
             style:{width:"100%",padding:"9px 11px",border:"1px solid "+C.border,borderRadius:7,fontSize:14,outline:"none",boxSizing:"border-box",fontFamily:"inherit"}})
         ),
 
@@ -4136,9 +4142,9 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
         // so there's always a clear record of WHY an already-closed day was
         // reopened, on top of the automatic cash_count_log entry.
         ccStep===4&&amending&&h("div",{style:{background:"#FFF3CD",border:"1px solid #FFE69C",borderRadius:12,padding:"13px 15px",marginBottom:10}},
-          h("div",{style:{fontSize:12,fontWeight:700,color:"#7a5500",marginBottom:5,letterSpacing:1}},"DAHILAN NG AMEND (required)"),
+          h("div",{style:{fontSize:12,fontWeight:700,color:"#7a5500",marginBottom:5,letterSpacing:1}},"REASON FOR AMEND (required)"),
           h("textarea",{value:amendReason,onChange:e=>setAmendReason(e.target.value),
-            placeholder:"e.g. Mali ang bilang ng ₱20, na-double count",
+            placeholder:"e.g. ₱20 miscounted, double-counted",
             style:{width:"100%",padding:"8px",border:"1px solid #FFE69C",borderRadius:7,fontSize:13,outline:"none",resize:"none",height:52,boxSizing:"border-box",fontFamily:"inherit"}}),
           h("button",{onClick:()=>{setAmending(false);setCountLocked(false);setAmendReason("");setCcStep(4);},
             style:{marginTop:8,padding:"6px 12px",background:"#fff",border:"1px solid "+C.border,borderRadius:7,fontSize:12,cursor:"pointer"}},
@@ -4192,7 +4198,21 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
                   cursor:ackExpenses?"pointer":"not-allowed"}},
                 "Next → Count cash");
             if(ccStep===2)
-              return h("button",{onClick:()=>{setCcStep(3);},
+              return h("button",{onClick:()=>{
+                  // Confirm-then-lock — see countEditable/countLocked above.
+                  // Shown even when balanced: the lock itself is the point,
+                  // not just the short/over.
+                  const ok=window.confirm(
+                    "Are you sure about this count?\n\n"
+                    +"Counted: \u20b1"+peso(totalCash)
+                    +"\nShort/Over: "+(Math.abs(variance)<0.01?"Balanced"
+                      :((variance>=0?"+":"-")+"\u20b1"+peso(Math.abs(variance))))
+                    +"\n\nOnce you tap 'Next', you can no longer edit it."
+                  );
+                  if(!ok)return;
+                  setCountLocked(true);
+                  setCcStep(3);
+                },
                 disabled:!(totalCash>0),
                 style:{padding:"11px",borderRadius:9,border:"none",color:"#fff",
                   fontWeight:800,fontSize:14,
@@ -4229,13 +4249,13 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
                   const hadActivity = totalCash>0 || todaySales>0 || cashIn>0
                     || cashOut>0 || todayExpenses>0;
                   if(r){
-                    showT("Z-Reading closed din ✓ "+r.txns+" txns · ₱"+peso(r.net)+" net","ok");
+                    showT("Z-Reading closed too ✓ "+r.txns+" txns · ₱"+peso(r.net)+" net","ok");
                   } else if(hadActivity){
                     // Silent failure would leave the branch invisible in P&L
                     // again with no clue why — same gap as before, just
                     // moved. Say it plainly and point to the manual fallback.
-                    showT("Na-save ang drawer, pero hindi na-close ang Z-Reading — "
-                      +"pumunta sa Z-Reading at i-click ang 'Close Day' para makumpleto","warn");
+                    showT("Drawer saved, but the Z-Reading was not closed — "
+                      +"go to Z-Reading and click 'Close Day' to complete it","warn");
                   }
                 }
                 return ok;
@@ -4250,7 +4270,7 @@ function CashCountPage({branchId,curBranch,user,db,orders,cashLog,expenses,showT
         ccStep===4&&!(counterName||"").trim()&&
           h("div",{style:{fontSize:12,color:C.danger,fontWeight:700,
             textAlign:"center",marginTop:6}},
-            "Ilagay muna kung sino ang bumilang bago mag-close."),
+            "Enter who counted before closing."),
         ccStep===4&&(counterName||"").trim()&&Math.abs(variance)>=0.01&&!(countNote||"").trim()&&
           h("div",{style:{fontSize:12,color:C.danger,fontWeight:700,
             textAlign:"center",marginTop:6}},
@@ -4503,9 +4523,9 @@ function CALoanPage({user,branchId,curBranch,db,hrisDB,showT,mode,hrisEmps=[],pr
               r.status==="rejected"&&r.rejectReason&&h("div",{style:{fontSize:13,color:C.danger,marginTop:3}},"Reason: "+r.rejectReason),
               r.status==="approved"&&h("div",{style:{fontSize:12,color:C.success,marginTop:3}},"✅ Auto-deducted on the next payroll cutoff"),
               r.approvedBy&&h("div",{style:{fontSize:12,color:C.muted,marginTop:2}},
-                "Inaprubahan ni "+r.approvedBy),
+                "Approved by "+r.approvedBy),
               r.rejectedBy&&h("div",{style:{fontSize:12,color:C.muted,marginTop:2}},
-                "Tinanggihan ni "+r.rejectedBy),
+                "Rejected by "+r.rejectedBy),
               r.syncError&&h("div",{style:{fontSize:12,color:C.danger,marginTop:3,
                 fontWeight:700}},
                 "\u26A0\uFE0F Not yet posted to payroll \u2014 remains pending"),
@@ -5257,11 +5277,11 @@ function HRISDashPage({user,db,hrisDB,showT,branches:BRANCHES,hrisEmps=[]}){
                 approved_no_payroll_link:{c:C.warning,i:"\u26A0\uFE0F",
                   t:"Approved but NOT posted to payroll"},
                 payroll_sync_failed:{c:C.danger,i:"\u274C",t:"Sync failed"},
-                rejected:{c:C.danger,i:"\u2716",t:"Tinanggihan"},
+                rejected:{c:C.danger,i:"\u2716",t:"Rejected"},
                 cancelled_by_requester:{c:C.muted,i:"\u21A9",t:"Revoked by requester"},
-                expense_created:{c:C.info,i:"\uD83D\uDCB8",t:"Expense naitala \u00B7 Cash Out"},
-                expense_edited:{c:C.warning,i:"\u270F\uFE0F",t:"Expense binago"},
-                expense_deleted:{c:C.danger,i:"\uD83D\uDDD1\uFE0F",t:"Expense binura"}
+                expense_created:{c:C.info,i:"\uD83D\uDCB8",t:"Expense recorded \u00B7 Cash Out"},
+                expense_edited:{c:C.warning,i:"\u270F\uFE0F",t:"Expense edited"},
+                expense_deleted:{c:C.danger,i:"\uD83D\uDDD1\uFE0F",t:"Expense deleted"}
               }[l.event]||{c:C.muted,i:"\u2022",t:l.event};
               return h("div",{key:l._docId,style:{display:"flex",gap:10,
                 padding:"10px 14px",borderBottom:"1px solid #f5f5f5",
@@ -5889,13 +5909,13 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                         value:markupPct["_item_"+key]??"",
                         onChange:e=>setMarkupPct(p=>({...p,["_item_"+key]:e.target.value})),
                         placeholder:"%",
-                        title:label+" margin % — ikaw ang magdedesisyon",
+                        title:label+" margin % — you decide",
                         style:{width:60,padding:"7px",border:"1px solid "+C.border,
                           borderRadius:6,fontSize:13,outline:"none"}}),
                       h("button",{
                         onClick:()=>{
                           const pct=parseFloat(markupPct["_item_"+key]);
-                          if(!(pct>=0&&pct<100)){alert("Ilagay muna ang margin % (0-99) sa box bago i-Fill.");return;}
+                          if(!(pct>=0&&pct<100)){alert("Enter the margin % (0-99) in the box before Fill.");return;}
                           // MARGIN (on the selling price), not markup on cost:
                           // Price = Cost ÷ (1 − margin%) — e.g. cost 103 at
                           // 40% margin = 103 ÷ 0.60 = ₱171.67, hindi 103×1.40.
@@ -6088,13 +6108,13 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     value:markupPct[v.id+"_"+key]??"",
                     onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
                     placeholder:"%",
-                    title:ttl+" margin % — ikaw ang magdedesisyon",
+                    title:ttl+" margin % — you decide",
                     style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
                       borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
                   h("button",{
                     onClick:()=>{
                       const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0&&pct<100)){alert("Ilagay muna ang margin % (0-99) sa box bago i-Fill.");return;}
+                      if(!(pct>=0&&pct<100)){alert("Enter the margin % (0-99) in the box before Fill.");return;}
                       // MARGIN (on the selling price), not markup on cost:
                       // Price = Cost ÷ (1 − margin%).
                       setVariant(v.id,field,
@@ -6127,13 +6147,13 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     value:markupPct[v.id+"_"+key]??"",
                     onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
                     placeholder:"%",
-                    title:ttl+" margin % — ikaw ang magdedesisyon",
+                    title:ttl+" margin % — you decide",
                     style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
                       borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
                   h("button",{
                     onClick:()=>{
                       const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0&&pct<100)){alert("Ilagay muna ang margin % (0-99) sa box bago i-Fill.");return;}
+                      if(!(pct>=0&&pct<100)){alert("Enter the margin % (0-99) in the box before Fill.");return;}
                       // MARGIN (on the selling price), not markup on cost:
                       // Price = Cost ÷ (1 − margin%).
                       setVariant(v.id,field,
@@ -6166,13 +6186,13 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     value:markupPct[v.id+"_"+key]??"",
                     onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
                     placeholder:"%",
-                    title:ttl+" margin % — ikaw ang magdedesisyon",
+                    title:ttl+" margin % — you decide",
                     style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
                       borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
                   h("button",{
                     onClick:()=>{
                       const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0&&pct<100)){alert("Ilagay muna ang margin % (0-99) sa box bago i-Fill.");return;}
+                      if(!(pct>=0&&pct<100)){alert("Enter the margin % (0-99) in the box before Fill.");return;}
                       // MARGIN (on the selling price), not markup on cost:
                       // Price = Cost ÷ (1 − margin%).
                       setVariant(v.id,field,
@@ -8157,7 +8177,7 @@ function BOMPage({menuItems,db,user,showT,inventory=[],optGroups=[]}){
     });
     setRows(keep.concat([blankRow()]));
     setQuickAdd("");
-    setQuickMsg(added+" naidagdag"
+    setQuickMsg(added+" added"
       +(missed.length?"  \u00B7  no match: "+missed.join(" / "):"")
       +(added?"  \u00B7  press Save":""));
   };
@@ -8204,7 +8224,7 @@ function BOMPage({menuItems,db,user,showT,inventory=[],optGroups=[]}){
       h("div",{style:{display:"flex",gap:8,alignItems:"center",
         flexWrap:"wrap",marginBottom:7}},
         h("b",{style:{fontSize:12,letterSpacing:1,color:C.primary}},
-          "\u26A1 MABILISANG PAGPASOK"),
+          "\u26A1 QUICK ENTRY"),
         bomSources.length>0&&h("select",{value:"",
           onChange:e=>{copyFrom(e.target.value,rows,setRows);e.target.value="";},
           style:{marginLeft:"auto",padding:"5px 7px",fontSize:12,
@@ -9805,8 +9825,8 @@ function DiscountPage({db,user,branches,discounts,menuItems,showT}){
         border:"1px solid "+C.border}},
         h("b",{style:{fontSize:14}},editId?"Edit discount":"New discount"),
         h("div",{style:{display:"grid",gap:10,marginTop:11}},
-          h("div",null,lbl("PANGALAN"),
-            h("input",{value:form.name,placeholder:"hal. Opening Promo",
+          h("div",null,lbl("NAME"),
+            h("input",{value:form.name,placeholder:"e.g. Opening Promo",
               onChange:e=>setForm(p=>({...p,name:e.target.value})),style:inp})),
 
           h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:9}},
@@ -10298,7 +10318,7 @@ function PaymentProofModal({db,branchId,curBranch,user,mySub,myProofs,onClose,sh
         h("div",null,lbl("REFERENCE NUMBER"),
           h("input",{value:payRef,onChange:e=>setPayRef(e.target.value),
             onFocus:e=>e.target.select(),
-            placeholder:"hal. 1234567890123",
+            placeholder:"e.g. 1234567890123",
             style:Object.assign({},inp,{fontWeight:700,letterSpacing:1})})),
         h("div",null,lbl("SCREENSHOT (opsyonal)"),
           h("input",{type:"file",accept:"image/*",
@@ -10313,7 +10333,7 @@ function PaymentProofModal({db,branchId,curBranch,user,mySub,myProofs,onClose,sh
                 cursor:"pointer"}},"Remove image"))),
         h("div",null,lbl("NOTE (optional)"),
           h("textarea",{value:note,onChange:e=>setNote(e.target.value),rows:2,
-            placeholder:"hal. partial payment, kalahati muna",
+            placeholder:"e.g. partial payment, half for now",
             style:Object.assign({},inp,{resize:"vertical",
               fontFamily:"inherit",lineHeight:1.4})})),
         h("button",{onClick:submit,disabled:busy,
@@ -12567,7 +12587,7 @@ function StockEditModal({ item,db,user,branchId,showT,onClose,boms=[]}){
                 padding:"6px 8px",marginTop:6,display:"flex",gap:8,alignItems:"center",
                 flexWrap:"wrap"}},
               h("div",{style:{flex:1,minWidth:150,fontSize:12,color:"#BF360C",fontWeight:700}},
-                (parseFloat(looseVal)||0)+" "+baseUnitOf( item)+" ay "+
+                (parseFloat(looseVal)||0)+" "+baseUnitOf( item)+" is "+
                 Math.floor((parseFloat(looseVal)||0)/packSz)+" full "+packUnitOf( item)+
                 "  already. Same result, but clearer in the right box."),
               h("button",{onClick:function(){
@@ -12794,7 +12814,7 @@ function StockEditModal({ item,db,user,branchId,showT,onClose,boms=[]}){
             h("div",{style:{display:"flex",gap:6,alignItems:"center"}},
               h("span",{style:{fontSize:13,color:"#555",flex:1}},
                 "Or enter in "+(details.packUnit||"pack")+":"),
-              h("input",{type:"number",onFocus:e=>e.target.select(),min:0,placeholder:"hal. 10",
+              h("input",{type:"number",onFocus:e=>e.target.select(),min:0,placeholder:"e.g. 10",
                 onChange:e=>{
                   const p2=parseFloat(e.target.value);
                   if(!isNaN(p2))setDetails(p=>({...p,minStock:String(p2*(Number(p.packSize)||1))}));
@@ -12820,10 +12840,10 @@ function StockEditModal({ item,db,user,branchId,showT,onClose,boms=[]}){
             ),
             h("div",null,
               h("div",{style:{fontSize:12,fontWeight:700,color:"#5A5A5A",letterSpacing:1,marginBottom:4}},
-                "ILAN KADA PACK"),
+                "HOW MANY PER PACK"),
               h("input",{type:"number",onFocus:e=>e.target.select(),min:0,value:details.packSize||"",
                 onChange:e=>setDetails(p=>({...p,packSize:e.target.value})),
-                placeholder:"hal. 30",
+                placeholder:"e.g. 30",
                 style:{width:"100%",padding:"8px",border:"1px solid #ddd",
                   borderRadius:7,fontSize:14,outline:"none",boxSizing:"border-box"}})
             )
@@ -14723,10 +14743,10 @@ function PrinterPage({db,user,showT,companySettings,setCompanySettings,curBranch
           h("div",{style:{fontSize:13,fontWeight:700,color:"#1565C0",marginBottom:8}},
             "Setup Steps:"),
           ["Turn on the Xprinter (power button)",
-           "Tablet → Settings → Bluetooth → I-on",
+           "Tablet → Settings → Bluetooth → Turn on",
            "Find the Xprinter in the list → Tap → Pair",
-           'Bumalik dito → I-tap "Connect Bluetooth Printer"',
-           'Mag-order → Receipt → "📡 BT Print"'].map((s,i)=>
+           'Come back here → Tap "Connect Bluetooth Printer"',
+           'Place an order → Receipt → "📡 BT Print"'].map((s,i)=>
             h("div",{key:i,style:{display:"flex",gap:8,marginBottom:6,fontSize:13}},
               h("div",{style:{background:"#1565C0",color:"#fff",borderRadius:"50%",
                 width:20,height:20,display:"flex",alignItems:"center",
@@ -15442,10 +15462,10 @@ function NewInventoryItemForm({db,user,branchId,showT,onClose,invBranch}){
         ),
         h("div",null,
           h("div",{style:{fontSize:12,fontWeight:700,color:"#5A5A5A",letterSpacing:1,marginBottom:4}},
-            "ILAN KADA PACK"),
+            "HOW MANY PER PACK"),
           h("input",{type:"number",onFocus:e=>e.target.select(),min:0,value:form.packSize||"",
             onChange:e=>setForm(p=>({...p,packSize:e.target.value})),
-            placeholder:"hal. 30",
+            placeholder:"e.g. 30",
             style:{width:"100%",padding:"8px",border:"1px solid #ddd",
               borderRadius:7,fontSize:14,outline:"none",boxSizing:"border-box"}})
         )
@@ -15813,7 +15833,7 @@ function App(){
     try{
       await deleteDoc(doc(db,"stock_snapshots",docId));
       await loadSnapHist(bid);
-      showT("Tinanggal ✓","ok");
+      showT("Deleted ✓","ok");
     }catch(e){ showT("Failed: "+String(e&&e.message||e).slice(0,60),"err"); }
   }
   // Chain-wide P&L. Sales come from `orders`, which the owner already holds
@@ -19108,7 +19128,7 @@ function App(){
           style:{width:"100%",padding:"12px",borderRadius:10,border:"none",
             background:`linear-gradient(135deg,${C.primary},${C.dark})`,
             color:"#fff",fontWeight:800,fontSize:14,cursor:"pointer"}},
-          "🔄 I-refresh Ngayon")
+          "🔄 Refresh Now")
       )
     ),
 
@@ -20628,10 +20648,10 @@ function App(){
                   "Optional — but without a manager account nobody can sign in "+
                   "to this branch. The manager creates their own cashier accounts. "+
                   " There is "+TRIAL_DAYS+" -day setup period before billing starts."),
-                [["mgrName","NAME","text","hal. Andrea Cruz"],
+                [["mgrName","NAME","text","e.g. Andrea Cruz"],
                  ["mgrEmail","EMAIL","email","manager@chowtime.com"],
                  ["mgrPw","TEMP PASSWORD (min 6)","text","they will change it later"],
-                 ["subAmount","MONTHLY FEE (₱)","number","hal. 1500"],
+                 ["subAmount","MONTHLY FEE (₱)","number","e.g. 1500"],
                  ["gcashNumber","GCASH NUMBER","text","0917-xxx-xxxx"]].map(([k,lbl,tp,ph])=>
                   h("div",{key:k,style:{marginBottom:6}},
                     h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,
@@ -21399,8 +21419,8 @@ function App(){
                       h("div",{style:{marginTop:6,fontWeight:700}},"💳 Payment: "+(_pays.length>1?"SPLIT":String(_pays[0].method||"cash").toUpperCase())),
                       _pays.length>1&&_pays.map((pt,pi)=>h("div",{key:pi,style:{display:"flex",justifyContent:"space-between",paddingLeft:10}},
                         h("span",null,String(pt.method||"").toUpperCase()),h("span",null,"₱"+peso(Number(pt.amount)||0)))),
-                      _isCash&&_cash>0&&h("div",{style:{display:"flex",justifyContent:"space-between"}},h("span",null,"Cash ibinigay"),h("span",null,"₱"+peso(_cash))),
-                      _chg>0&&h("div",{style:{display:"flex",justifyContent:"space-between"}},h("span",null,"Sukli"),h("span",null,"₱"+peso(_chg)))
+                      _isCash&&_cash>0&&h("div",{style:{display:"flex",justifyContent:"space-between"}},h("span",null,"Cash tendered"),h("span",null,"₱"+peso(_cash))),
+                      _chg>0&&h("div",{style:{display:"flex",justifyContent:"space-between"}},h("span",null,"Change"),h("span",null,"₱"+peso(_chg)))
                     ))
                 );
               })()
@@ -21574,7 +21594,7 @@ function App(){
 
             h("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",
               gap:10,marginBottom:14}},
-              h(Stat,{label:"Aktibo",value:rows.filter(r=>r.st.ok).length,
+              h(Stat,{label:"Active",value:rows.filter(r=>r.st.ok).length,
                 icon:"✅",color:C.success}),
               h(Stat,{label:"Expiring soon",value:due.length,
                 sub:"3 days or less",icon:"⏳",color:C.warning}),
@@ -21609,9 +21629,9 @@ function App(){
                     (x.branchName||x.branch)+" \u00B7 \u20B1"+peso(x.amount||0)),
                   h("div",{style:{fontSize:12,color:C.muted}},
                     (x.method||"\u2014")+" \u00B7 ref "+(x.ref||"\u2014")
-                    +" \u00B7 binayad "+(x.paidOn||"\u2014")),
+                    +" \u00B7 paid "+(x.paidOn||"\u2014")),
                   h("div",{style:{fontSize:11,color:C.muted}},
-                    "Isinumite ni "+(x.submittedBy||"\u2014")
+                    "Submitted by "+(x.submittedBy||"\u2014")
                     +" \u00B7 "+(x.submittedOn||"\u2014")),
                   x.note&&h("div",{style:{fontSize:12,color:C.muted,
                     marginTop:2,whiteSpace:"pre-line"}},"\uD83D\uDCDD "+x.note)),
@@ -21866,7 +21886,7 @@ function App(){
                 }).join("  ·  ")+")"),
             zHistAllErr&&h("div",{style:{background:"#FFEBEE",border:"1px solid #FFCDD2",
               borderRadius:10,padding:"10px 13px",marginBottom:10,fontSize:13,color:"#C62828"}},
-              h("b",null,"⚠️ Hindi na-load ang mga saved record: "),zHistAllErr),
+              h("b",null,"⚠️ Could not load saved records: "),zHistAllErr),
 
             h("div",{style:{background:"#fff",border:"1px solid "+C.border,
               borderRadius:12,padding:"11px 13px",marginBottom:12}},
@@ -22872,11 +22892,11 @@ function App(){
           const bmClosing=Math.round((bmTotalNum-bmRemitNum)*100)/100;
 
           const bmSave=async()=>{
-            if(!bmReady){showT("Pumili ng branch at petsa na wala pang record","warn");return;}
-            if(bmTotalNum<=0){showT("Ilagay ang Total Cash na nabilang","warn");return;}
-            if(!(bmCountedBy||"").trim()){showT("Ilagay ang pangalan ng bumilang","warn");return;}
+            if(!bmReady){showT("Select a branch and date with no record yet","warn");return;}
+            if(bmTotalNum<=0){showT("Enter the Total Cash counted","warn");return;}
+            if(!(bmCountedBy||"").trim()){showT("Enter the name of who counted","warn");return;}
             if(Math.abs(bmVariance)>0.01&&!(bmNote||"").trim()){
-              showT("May Short/Over — kailangan ng note kung bakit","warn");return;
+              showT("There's a Short/Over — a note explaining why is required","warn");return;
             }
             setBmBusy(true);
             try{
@@ -22884,7 +22904,7 @@ function App(){
               const freshSnap=await getDoc(ref);
               if(freshSnap.exists()){
                 setBmCheck({loading:false,exists:true,data:freshSnap.data()});
-                showT("May record na pala dito ngayon — gamitin ang Amend","err");
+                showT("There's already a record here now — use Amend instead","err");
                 setBmBusy(false);return;
               }
               const bName=(branches.find(b=>b.id===bmBranch)||{}).full||bmBranch;
@@ -22913,9 +22933,9 @@ function App(){
                   savedAt:serverTimestamp()
                 }));
               }catch(e2){console.warn("cash_count_log failed:",e2);}
-              showT("Na-save ang backfilled count para sa "+bmDate+" \u2713 \u2014 "
-                +"i-Preview yung Audit tool sa taas, baka may kailangang "
-                +"i-update na ibang araw ngayong may laman na ito","ok");
+              showT("Backfilled count saved for "+bmDate+" \u2713 \u2014 "
+                +"Preview the Audit tool above, another day might need "
+                +"updating now that this has data","ok");
               setBmBranch("");setBmDate("");setBmTotalCash("");setBmRemit("");
               setBmCountedBy("");setBmNote("");setBmCheck(null);
             }catch(e){
@@ -22930,9 +22950,9 @@ function App(){
               "🗓️ Backfill a Missing Cash Count"),
             h("div",{style:{fontSize:13,color:C.muted,marginBottom:10,
               lineHeight:1.5}},
-              "Para lang sa isang araw na WALANG record kahit kailan — hindi "
-              +"ito pwedeng gamitin para baguhin ang araw na may existing na "
-              +"record (Amend sa Cash Count page ang gamitin doon)."),
+              "Only for a day with NO record at all — this cannot be used "
+              +"to change a day that already has a record (use Amend on "
+              +"the Cash Count page for that)."),
             h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",
                 gap:10,marginBottom:10}},
               h("div",null,
@@ -22942,12 +22962,12 @@ function App(){
                   onChange:e=>{setBmBranch(e.target.value);setBmCheck(null);},
                   style:{width:"100%",padding:"8px 9px",borderRadius:8,
                     border:"1px solid "+C.border,fontSize:13}},
-                  h("option",{value:""},"— pumili —"),
+                  h("option",{value:""},"— select —"),
                   pickableBranches.map(b=>h("option",
                     {key:b.id,value:b.id},b.name||b.id)))),
               h("div",null,
                 h("label",{style:{fontSize:11,color:C.muted,fontWeight:700}},
-                  "PETSA"),
+                  "DATE"),
                 h("input",{type:"date",value:bmDate,max:localDate(),
                   onChange:e=>{setBmDate(e.target.value);setBmCheck(null);},
                   style:{width:"100%",padding:"8px 9px",borderRadius:8,
@@ -22958,10 +22978,10 @@ function App(){
             bmCheck&&!bmCheck.loading&&bmCheck.exists===true&&h("div",{
               style:{padding:"9px 12px",background:"#FFF3CD",borderRadius:8,
                 fontSize:13,color:"#7a5500"}},
-              "\u26a0\ufe0f May record na dito (Counted Cash \u20b1"
+              "\u26a0\ufe0f There's already a record here (Counted Cash \u20b1"
               +peso(Number(bmCheck.data&&bmCheck.data.totalCash)||0)
-              +") \u2014 gamitin ang Amend sa Cash Count page kung gusto mong "
-              +"baguhin ito, hindi dito."),
+              +") \u2014 use Amend on the Cash Count page if you want to "
+              +"change this, not here."),
             bmCheck&&!bmCheck.loading&&bmCheck.exists===false&&h("div",null,
               h("div",{style:{background:C.bg,borderRadius:8,padding:"10px 12px",
                   marginBottom:10,fontSize:13}},
@@ -22970,7 +22990,7 @@ function App(){
                   h("span",{style:{color:C.muted}},"Opening Fund"),
                   h("span",null,"\u20b1"+peso(bmOpeningFund)
                     +(bmOpeningSource==="carried"?" (carried)"
-                      :bmOpeningSource==="logged"?" (logged)":" (wala)"))),
+                      :bmOpeningSource==="logged"?" (logged)":" (none)"))),
                 h("div",{style:{display:"flex",justifyContent:"space-between",
                     padding:"2px 0"}},
                   h("span",{style:{color:C.muted}},"Cash Sales"),
@@ -22992,7 +23012,7 @@ function App(){
                   gap:10,marginBottom:10}},
                 h("div",null,
                   h("label",{style:{fontSize:11,color:C.muted,fontWeight:700}},
-                    "TOTAL CASH (nabilang)"),
+                    "TOTAL CASH (counted)"),
                   h("input",{type:"number",value:bmTotalCash,
                     onChange:e=>setBmTotalCash(e.target.value),
                     placeholder:"0.00",
@@ -23033,7 +23053,7 @@ function App(){
                 style:{padding:"9px 16px",borderRadius:8,border:"none",
                   background:bmBusy?"#ccc":C.primary,color:"#fff",
                   fontWeight:800,fontSize:13,cursor:bmBusy?"wait":"pointer"}},
-                bmBusy?"Saving\u2026":"\ud83d\udcbe I-save ang Backfilled Count"))
+                bmBusy?"Saving\u2026":"\ud83d\udcbe Save the Backfilled Count"))
           );
         })(),
 
@@ -23250,7 +23270,7 @@ function App(){
                 h("button",{onClick:()=>setFixedSetupOpen(false),
                   style:{padding:"6px 10px",borderRadius:7,fontSize:12,
                     border:"none",background:"none",color:C.muted,
-                    cursor:"pointer",textDecoration:"underline"}},"Isara")));
+                    cursor:"pointer",textDecoration:"underline"}},"Close")));
           })(),
 
           h("div",{style:{display:"flex",gap:8,marginBottom:12,alignItems:"center",
@@ -23456,7 +23476,7 @@ function App(){
                   style:{background:"none",border:"none",fontSize:17,
                     cursor:"pointer"}},"\u00D7")),
               h("div",{style:{fontSize:12,color:C.muted,marginBottom:11}},
-                "Isinumite ni "+(editExp.by||"\u2014")+" \u00B7 "+(editExp.date||"")),
+                "Submitted by "+(editExp.by||"\u2014")+" \u00B7 "+(editExp.date||"")),
               h("div",{style:{display:"grid",gap:9}},
                 h("div",null,
                   h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,
@@ -23498,7 +23518,7 @@ function App(){
                       await logCAEvent(db,{_docId:editExp._docId,kind:"Expense",
                         type:"Expense",staffName:editExp.cat+" — "+editExp.desc,
                         branch:editExp.branch,amount:amt},"expense_edited",
-                        user.name,{note:"dating \u20B1"+peso(Number(editExp.amount)||0)
+                        user.name,{note:"was \u20B1"+peso(Number(editExp.amount)||0)
                           +" \u2192 \u20B1"+peso(amt)});
                       showT("Expense updated \u2713");
                       setEditExp(null);
@@ -23509,7 +23529,7 @@ function App(){
                   }),
                   style:{padding:"10px",background:C.primary,border:"none",
                     borderRadius:8,color:"#fff",fontWeight:800,fontSize:13,
-                    cursor:"pointer"}},"\uD83D\uDCBE I-save"),
+                    cursor:"pointer"}},"\uD83D\uDCBE Save"),
                 h("button",{onClick:onceClick(async()=>{
                     if(!confirm("Delete this expense? The amount will go back into the cash count drawer."))return;
                     try{
@@ -23520,7 +23540,7 @@ function App(){
                         type:"Expense",staffName:editExp.cat+" — "+editExp.desc,
                         branch:editExp.branch,
                         amount:Number(editExp.amount)||0},"expense_deleted",
-                        user.name,{note:"isinumite ni "+(editExp.by||"—")});
+                        user.name,{note:"submitted by "+(editExp.by||"—")});
                       showT("Expense deleted","warn");
                       setEditExp(null);
                       return true;
@@ -25625,12 +25645,12 @@ function App(){
           }
           const finalizeMonth=async()=>{
             if(!_isCleanMonth||!_isPastMonth)return;
-            if(wideRows.length===0){ alert("Walang laman na branch para i-finalize."); return; }
-            if(!confirm("I-finalize ang "+monthLabel(_mk)+"?\n\n"+wideRows.length
-              +" branch(es), ₱"+peso(wTot.net)+" total net income.\n\nMagiging "
-              +"permanente ang mga figures na ito — hindi na ito magbabago kahit "
-              +"may ibang ma-fix pa sa ibang bahagi ng system. Puwede mo pa ring "
-              +"i-un-finalize kung kakailanganin."))return;
+            if(wideRows.length===0){ alert("No branches to finalize."); return; }
+            if(!confirm("Finalize "+monthLabel(_mk)+"?\n\n"+wideRows.length
+              +" branch(es), ₱"+peso(wTot.net)+" total net income.\n\nThese "
+              +"figures will become permanent — they won't change even if "
+              +"something else gets fixed elsewhere in the system. You can "
+              +"still Un-finalize if needed."))return;
             const frozenBranches={};
             wideRows.forEach(function(r){
               const row=Object.assign({},r); delete row.b;
@@ -25653,19 +25673,19 @@ function App(){
                   finalizedAt:{seconds:Math.floor(Date.now()/1000)}};
                 return next;
               });
-              alert("Na-finalize ang "+monthLabel(_mk)+".");
-            }catch(e){ alert("Hindi na-save: "+((e&&e.message)||e)); }
+              alert(monthLabel(_mk)+" has been finalized.");
+            }catch(e){ alert("Could not save: "+((e&&e.message)||e)); }
           };
           const unfinalizeMonth=async()=>{
             if(!_finDoc)return;
-            if(!confirm("Alisin ang finalize lock para sa "+monthLabel(_mk)
-              +"? Babalik ito sa live (puwedeng magbago) na figures."))return;
+            if(!confirm("Remove the finalize lock for "+monthLabel(_mk)
+              +"? This will return it to live (changeable) figures."))return;
             try{
               await deleteDoc(doc(db,"pl_finalized",_mk));
               setPlFinalized(function(prev){
                 const next=Object.assign({},prev); next[_mk]=null; return next;
               });
-            }catch(e){ alert("Hindi na-alis: "+((e&&e.message)||e)); }
+            }catch(e){ alert("Could not remove: "+((e&&e.message)||e)); }
           };
 
           // A total is only trustworthy once every row has it — one branch
@@ -25801,7 +25821,7 @@ function App(){
                   onClick:()=>setPlPicker(false),
                   style:{padding:"6px 10px",borderRadius:7,fontSize:12,
                     border:"none",background:"none",color:C.muted,
-                    cursor:"pointer",textDecoration:"underline"}},"Isara"))),
+                    cursor:"pointer",textDecoration:"underline"}},"Close"))),
 
             plSettingsOpen&&plSettingsDraft&&h("div",{style:{padding:"11px 14px",
               borderBottom:"1px solid "+C.border,background:"#F3E9F7"}},
@@ -25837,7 +25857,7 @@ function App(){
                     value:plSettingsDraft.shareName,
                     onChange:e=>setPlSettingsDraft(p=>Object.assign({},p,
                       {shareName:e.target.value})),
-                    placeholder:"hal. Tita Lorna",
+                    placeholder:"e.g. Tita Lorna",
                     style:{width:160,padding:"5px 7px",
                       border:"1px solid "+C.border,borderRadius:6,
                       fontSize:13,background:"#fff"}})),
@@ -25886,19 +25906,19 @@ function App(){
                     border:"none",
                     background:plSettingsSaving?"#D8C2E8":C.primary,
                     color:"#fff"}},
-                  plSettingsSaving?"Saving...":"💾 I-save"),
+                  plSettingsSaving?"Saving...":"💾 Save"),
                 h("button",{onClick:()=>setPlSettingsOpen(false),
                   style:{padding:"6px 10px",borderRadius:7,fontSize:12,
                     border:"none",background:"none",color:C.muted,
-                    cursor:"pointer",textDecoration:"underline"}},"Isara"))),
+                    cursor:"pointer",textDecoration:"underline"}},"Close"))),
 
             snapHistOpen&&h("div",{style:{padding:"11px 14px",
               borderBottom:"1px solid "+C.border,background:"#F3E9F7"}},
               h("div",{style:{fontSize:12,fontWeight:800,color:C.primary,
                 marginBottom:8}},
                 "📈 Daily stock_snapshots — to see which date a value "
-                +"ginamit bilang Opening/Ending Stock, at kung may masyadong "
-                +"jumped on."),
+                +"was used as Opening/Ending Stock, and whether something "
+                +"jumped too much on a date."),
               h("div",{style:{display:"flex",gap:6,flexWrap:"wrap",
                 marginBottom:10}},
                 (branches||[]).map(function(b){
@@ -25938,7 +25958,7 @@ function App(){
                     try{
                       for(const s of hits) await deleteDoc(doc(db,"stock_snapshots",s._id));
                       await loadSnapHist(snapHistBranch);
-                      showT(hits.length+" snapshot tinanggal ✓","ok");
+                      showT(hits.length+" snapshot(s) deleted","ok");
                     }catch(e){ showT("Failed: "+String(e&&e.message||e).slice(0,60),"err"); }
                   },
                   style:{padding:"5px 12px",borderRadius:7,fontSize:12,
@@ -26022,7 +26042,7 @@ function App(){
                 h("button",{onClick:()=>setSnapHistOpen(false),
                   style:{padding:"6px 10px",borderRadius:7,fontSize:12,
                     border:"none",background:"none",color:C.muted,
-                    cursor:"pointer",textDecoration:"underline"}},"Isara"))),
+                    cursor:"pointer",textDecoration:"underline"}},"Close"))),
 
             // Table scrolls sideways on a tablet rather than squeezing 11
             // columns into the screen width.
@@ -28625,7 +28645,7 @@ function App(){
                   (user&&(user.role==="owner"||user.role==="commissary"||user.branch==="all")) && h("button",{
                     onClick:async()=>{
                       if(_poDeleteBusy.has(po._docId)){
-                        showT("Nag-de-delete na "+po.poNum+" — sandali lang, hintayin matapos.","warn");
+                        showT("Deleting "+po.poNum+" — please wait, let it finish.","warn");
                         return;
                       }
                       _poDeleteBusy.add(po._docId);
@@ -28957,18 +28977,19 @@ function App(){
                         showT(po.poNum+" is already settled — nothing to do.","warn");
                         return;
                       }
-                      const reason=prompt("Bakit dis-approve ang discrepancy "
-                        +"report ng "+po.poNum+"?\n\nIsulat kung ano ang mali o "
-                        +"kailangang itama — makikita ito ng branch.","");
+                      const reason=prompt("Why disapprove the discrepancy "
+                        +"report for "+po.poNum+"?\n\nWrite what's wrong or "
+                        +"needs correcting — the branch will see this.","");
                       if(reason===null)return;           // cancelled
                       if(!reason.trim()){
-                        showT("Kailangan ng dahilan bago i-disapprove.","warn");
+                        showT("A reason is required before disapproving.","warn");
                         return;
                       }
-                      if(!confirm("I-send pabalik sa "+(po.branchName||po.branch)
-                        +" ang "+po.poNum+" para ma-tama?\n\nDahilan: "+reason
-                        +"\n\nWalang maidadagdag sa stock o babaguhin sa bill "
-                        +"hangga't hindi sila nag-resubmit."))return;
+                      if(!confirm("Send "+po.poNum+" back to "
+                        +(po.branchName||po.branch)+" to be corrected?\n\n"
+                        +"Reason: "+reason
+                        +"\n\nNothing will be added to stock or changed on "
+                        +"the bill until they resubmit."))return;
                       await updateDoc(doc(db,"advances",po._docId),{
                         status:"paid",        // reopens Receive Items
                         discrepancyStatus:"disapproved",
@@ -28982,10 +29003,10 @@ function App(){
                       });
                       await notify(db,{to:po.branch,type:"warning",
                         title:"Discrepancy report dis-approved — "+po.poNum,
-                        message:"May mali sa report — "+reason
-                          +". Pakitama at i-submit ulit sa Receive Items.",
+                        message:"Something's wrong with the report — "+reason
+                          +". Please correct it and resubmit at Receive Items.",
                         page:"stock_order",ref:po.poNum,by:user.name});
-                      showT(po.poNum+" dis-approved — pabalik sa branch para i-tama");
+                      showT(po.poNum+" disapproved — sent back to the branch to be corrected");
                      }catch(err){
                        console.error("disapprove discrepancy:",err);
                        showT("Disapprove failed: "

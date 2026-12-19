@@ -166,7 +166,7 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
 /* face loading */
 .model-loading{background:rgba(26,111,168,.1);border:1px solid rgba(26,111,168,.25);border-radius:10px;padding:10px 14px;font-size:12px;color:#6A1B9A;display:none;}
 </style>
-<!-- BUILD:20261219-215000 -->
+<!-- BUILD:20261219-223500 -->
 </head>
 <body>
 
@@ -215,10 +215,10 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
        kiosk now says out loud what it is waiting for, and holds the buttons
        until it has a fix. -->
   <div class="gps-gate" id="gps-gate">
-    <div id="gps-gate-msg">📡 Kumukuha ng lokasyon…</div>
+    <div id="gps-gate-msg">📡 Getting location…</div>
     <div id="gps-gate-sub" style="font-size:11px;opacity:.8;margin-top:3px;"></div>
     <button class="cam-retry" id="gps-retry" style="display:none;margin-top:8px;"
-      onclick="startGeoWatch(true)">↺ Subukan Ulit</button>
+      onclick="startGeoWatch(true)">↺ Try Again</button>
   </div>
 
   <!-- Camera -->
@@ -329,25 +329,25 @@ body{font-family:'Inter',sans-serif;background:#FFFFFF;color:#111111;min-height:
        selected in "Select Your Name" above, same no-login approach as the
        rest of this kiosk. Shown/refreshed from onEmployeeSelect(). -->
   <div class="ss-card" id="shift-ss-card" style="display:none;">
-    <div class="log-hdr">📅 Schedule Mo — Ngayong Linggo &amp; Susunod</div>
+    <div class="log-hdr">📅 My Schedule — This Week &amp; Next</div>
     <div id="ss-partnerack-wrap"></div>
     <div id="ss-schedule-list"></div>
     <button type="button" class="ss-toggle-btn" id="ss-toggle-btn" onclick="ssToggleForm()">🔁 Request Shift Switch</button>
     <div class="ss-form" id="ss-form" style="display:none;">
-      <label>Petsa na gusto mong baguhin</label>
+      <label>Date you want to change</label>
       <input type="date" id="ss-date">
       <div id="ss-urgent-note"></div>
-      <label>Current na shift mo nung araw na 'yon</label>
-      <div class="ss-readonly" id="ss-current">— pumili muna ng petsa —</div>
-      <label>Hiling na shift</label>
-      <select id="ss-requested"><option value="">— pumili —</option></select>
-      <label>Dahilan / Note (optional)</label>
-      <input type="text" id="ss-note" placeholder="hal. palit kay Rachel, personal matter">
-      <button type="button" class="ss-submit-btn" id="ss-submit-btn" onclick="ssSubmitRequest()">📨 Ipadala ang Request</button>
+      <label>Your current shift that day</label>
+      <div class="ss-readonly" id="ss-current">— select a date first —</div>
+      <label>Requested shift</label>
+      <select id="ss-requested"><option value="">— select —</option></select>
+      <label>Reason / Note (optional)</label>
+      <input type="text" id="ss-note" placeholder="e.g. swap with Rachel, personal matter">
+      <button type="button" class="ss-submit-btn" id="ss-submit-btn" onclick="ssSubmitRequest()">📨 Send the Request</button>
       <div class="ss-msg" id="ss-form-msg"></div>
     </div>
     <div id="ss-myreq-wrap" style="display:none;">
-      <div class="log-hdr" style="margin-top:14px;">Mga Request Mo</div>
+      <div class="log-hdr" style="margin-top:14px;">Your Requests</div>
       <div id="ss-myreq-list"></div>
     </div>
   </div>
@@ -653,16 +653,16 @@ function onGpsFix(pos){
 
 function startGeoWatch(isRetry){
   if(!navigator.geolocation){
-    gpsGate('failed','❌ Walang GPS ang device na ito.',
-      'Hindi makakapag-time in. I-report sa may-ari.',false);
+    gpsGate('failed','❌ This device has no GPS.',
+      'Cannot time in. Report this to the owner.',false);
     return;
   }
   if(gpsWatchId!==null){ navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId=null; }
   if(gpsTimer){ clearTimeout(gpsTimer); gpsTimer=null; }
   if(isRetry){ gpsCoarse=false; currentPos=null; currentDist=null; }
 
-  gpsGate('waiting','📡 Kumukuha ng lokasyon…',
-    'Sandali lang — kailangan ito bago makapag-time in.',false);
+  gpsGate('waiting','📡 Getting location…',
+    'One moment — this is needed before you can time in.',false);
 
   const opts = gpsCoarse
     ? {enableHighAccuracy:false, maximumAge:60000, timeout:GPS_TIMEOUT_MS}
@@ -674,9 +674,9 @@ function startGeoWatch(isRetry){
     // 1 === PERMISSION_DENIED. Nothing to retry against until the person
     // changes it in Chrome, so say that rather than spinning.
     if(err && err.code===1){
-      gpsGate('denied','🚫 Naka-block ang Location.',
-        'Chrome → icon sa kaliwa ng address bar → Permissions → Location → Allow. '
-        +'Pagkatapos, i-reload ang page.',true);
+      gpsGate('denied','🚫 Location is blocked.',
+        'Chrome → the icon left of the address bar → Permissions → Location → Allow. '
+        +'Then reload the page.',true);
       return;
     }
     // Position unavailable or timed out. Try once more, coarse.
@@ -685,9 +685,9 @@ function startGeoWatch(isRetry){
       startGeoWatch(false);
       return;
     }
-    gpsGate('failed','❌ Walang makuhang lokasyon.',
-      'Hindi makakapag-time in. Lumapit sa bintana o labas sandali, tapos Subukan Ulit. '
-      +'Kung ayaw pa rin, i-report sa may-ari para ma-encode ang oras.',true);
+    gpsGate('failed','❌ Could not get a location.',
+      'Cannot time in. Move closer to a window or step outside for a moment, then Try Again. '
+      +"If it still won't work, report it to the owner so the time can be logged manually.",true);
   }, opts);
 
   // watchPosition's own timeout only fires per attempt; this is the wall
@@ -695,9 +695,9 @@ function startGeoWatch(isRetry){
   gpsTimer=setTimeout(()=>{
     if(currentPos) return;
     if(!gpsCoarse){ gpsCoarse=true; startGeoWatch(false); return; }
-    gpsGate('failed','❌ Walang makuhang lokasyon.',
-      'Hindi makakapag-time in. Lumapit sa bintana o labas sandali, tapos Subukan Ulit. '
-      +'Kung ayaw pa rin, i-report sa may-ari para ma-encode ang oras.',true);
+    gpsGate('failed','❌ Could not get a location.',
+      'Cannot time in. Move closer to a window or step outside for a moment, then Try Again. '
+      +"If it still won't work, report it to the owner so the time can be logged manually.",true);
   },GPS_TIMEOUT_MS);
 }
 
@@ -863,7 +863,7 @@ function ssToggleForm(){
   const form = document.getElementById('ss-form');
   const btn = document.getElementById('ss-toggle-btn');
   form.style.display = ssFormOpen ? 'block' : 'none';
-  btn.textContent = ssFormOpen ? '✕ Isara' : '🔁 Request Shift Switch';
+  btn.textContent = ssFormOpen ? '✕ Close' : '🔁 Request Shift Switch';
   if(ssFormOpen) ssRefreshFormFields();
 }
 
@@ -896,8 +896,8 @@ function ssRenderShiftCard(){
     // would have saved a switch request against) Dec 20's shift instead —
     // every single day, for everyone. Built the same safe way ssToday() is.
     const dStr=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    if(i===0) html+='<div class="ss-week-hdr">Ngayong Linggo</div>';
-    if(i===7) html+='<div class="ss-week-hdr">Susunod na Linggo</div>';
+    if(i===0) html+='<div class="ss-week-hdr">This Week</div>';
+    if(i===7) html+='<div class="ss-week-hdr">Next Week</div>';
     const assigned = ssGetShiftForDay(empId, d.getDay(), dStr);
     let label='<span style="color:#5A5A5A;">— Off —</span>';
     if(assigned==='REST') label='😴 Rest Day';
@@ -936,8 +936,8 @@ function ssRefreshFormFields(){
   const submitBtn = document.getElementById('ss-submit-btn');
 
   if(!emp || !dateStr){
-    curBox.textContent='— pumili muna ng petsa —';
-    reqSel.innerHTML='<option value="">— pumili —</option>';
+    curBox.textContent='— select a date first —';
+    reqSel.innerHTML='<option value="">— select —</option>';
     submitBtn.disabled=true;
     return;
   }
@@ -949,7 +949,7 @@ function ssRefreshFormFields(){
   curBox.textContent = curLabel;
 
   const empBranch = emp.branch || '';
-  let opts = '<option value="">— pumili —</option><option value="REST">😴 Rest Day</option><option value="">— Off —</option>';
+  let opts = '<option value="">— select —</option><option value="REST">😴 Rest Day</option><option value="">— Off —</option>';
   ssDefs().filter(sd=>!sd.branch || sd.branch===empBranch).forEach(sd=>{
     opts += `<option value="${sd.id}">${sd.label||''} ${sd.name} (${sd.start}–${sd.end})</option>`;
   });
@@ -958,7 +958,7 @@ function ssRefreshFormFields(){
 
   const days = (new Date(dateStr+'T00:00:00') - new Date(ssToday()+'T00:00:00')) / 86400000;
   urgentNote.innerHTML = (days<=2)
-    ? '<div class="ss-urgent">⚠️ Maikli na lang ang paabiso (' + (days<=0?'ngayong araw na':days+' araw na lang') + '). Puwede pa ring i-submit, pero mas mabilis sana kung mas maaga ang request next time.</div>'
+    ? '<div class="ss-urgent">⚠️ This is short notice (' + (days<=0?'today':days+' day(s) left') + '). You can still submit, but it would help if requests came earlier next time.</div>'
     : '';
 }
 (() => {
@@ -984,8 +984,8 @@ function ssRenderMyRequests(empId){
     const waitingNote = (r.status==='pending'&&r.needsPartnerAck)
       ? `<div style="font-size:11px;color:#7a5500;margin-top:2px;">`
         +(r.partnerStatus==='accepted'
-          ? '✅ Pumayag si '+(r.partnerName||'partner')+' — hinihintay na ang approval'
-          : '⏳ Hinihintay ang OK ni '+(r.partnerName||'partner'))
+          ? '✅ '+(r.partnerName||'partner')+' agreed — waiting for approval now'
+          : '⏳ Waiting for '+(r.partnerName||'partner')+"'s OK")
         +`</div>`
       : '';
     return `<div class="ss-row">
@@ -1007,29 +1007,29 @@ function ssRenderPartnerAck(empId){
     && r.needsPartnerAck && r.partnerId===empId && r.partnerStatus==='awaiting');
   if(!mine.length){ wrap.innerHTML=''; return; }
   wrap.innerHTML = mine.map(r=>`<div class="ss-pa-card">
-      <div style="font-weight:700;margin-bottom:4px;">🔁 Humihiling si ${r.empName||'kasama'} ng palit sa ${r.dateStr}</div>
+      <div style="font-weight:700;margin-bottom:4px;">🔁 ${r.empName||'A co-worker'} is requesting a swap on ${r.dateStr}</div>
       <div style="font-size:12px;">${r.currentShiftLabel||'—'} → ${r.requestedLabel||'—'}</div>
       ${r.note?`<div style="font-size:12px;color:#5A5A5A;margin-top:2px;">"${r.note}"</div>`:''}
-      <div style="font-size:12px;margin-top:6px;">Kung papayagan mo, ikaw naman ang magiging <b>${r.partnerNewShiftLabel||'—'}</b> sa araw na iyon (dati: ${r.partnerCurShiftLabel||'—'}).</div>
+      <div style="font-size:12px;margin-top:6px;">If you approve, you'll be on <b>${r.partnerNewShiftLabel||'—'}</b> that day instead (was: ${r.partnerCurShiftLabel||'—'}).</div>
       <div class="ss-pa-btns">
-        <button type="button" class="ss-pa-accept" onclick="ssRespondPartnerAck('${r.id}',true)">✅ Tanggapin</button>
-        <button type="button" class="ss-pa-decline" onclick="ssRespondPartnerAck('${r.id}',false)">❌ Hindi pwede</button>
+        <button type="button" class="ss-pa-accept" onclick="ssRespondPartnerAck('${r.id}',true)">✅ Accept</button>
+        <button type="button" class="ss-pa-decline" onclick="ssRespondPartnerAck('${r.id}',false)">❌ Decline</button>
       </div>
     </div>`).join('');
 }
 
 async function ssRespondPartnerAck(id, accept){
   if(!window._fbDB || !window._fbFns || !window._fbFns.update){
-    alert('⚠️ Walang koneksyon sa server. Subukan ulit.');
+    alert('⚠️ No connection to the server. Try again.');
     return;
   }
   const r = ssReqs()[id];
-  if(!r){ alert('⚠️ Hindi na available ang request na ito.'); return; }
+  if(!r){ alert('⚠️ This request is no longer available.'); return; }
   if(accept){
-    if(!confirm('Tanggapin ang palit?\n\nIkaw ay magiging '+(r.partnerNewShiftLabel||'—')
-      +' sa '+r.dateStr+' (dati: '+(r.partnerCurShiftLabel||'—')+').')) return;
+    if(!confirm('Accept the swap?\n\nYou will be '+(r.partnerNewShiftLabel||'—')
+      +' on '+r.dateStr+' (was: '+(r.partnerCurShiftLabel||'—')+').')) return;
   }else{
-    if(!confirm('Hindi tanggapin ang palit na ito?')) return;
+    if(!confirm('Decline this swap?')) return;
   }
   try{
     const {ref,update} = window._fbFns;
@@ -1048,7 +1048,7 @@ async function ssRespondPartnerAck(id, accept){
       });
     }
   }catch(e){
-    alert('⚠️ Hindi na-save. Subukan ulit. ('
+    alert('⚠️ Not saved. Try again. ('
       +((e&&e.code)||(e&&e.message)||String(e))+')');
   }
 }
@@ -1066,12 +1066,12 @@ async function ssSubmitRequest(){
 
   if(!emp || !dateStr || !reqVal){
     msg.style.color='#C62828';
-    msg.textContent='⚠️ Kumpletuhin muna ang petsa at hiling na shift.';
+    msg.textContent='⚠️ Please complete the date and requested shift first.';
     return;
   }
   if(!window._fbDB || !window._fbFns){
     msg.style.color='#C62828';
-    msg.textContent='⚠️ Walang koneksyon sa server. Subukan ulit.';
+    msg.textContent='⚠️ No connection to the server. Try again.';
     return;
   }
   const requestedLabel = reqVal==='REST' ? '😴 Rest Day'
@@ -1085,7 +1085,7 @@ async function ssSubmitRequest(){
   const partnerPlan = ssFindPartnerPlan(emp, dateStr, reqVal, curVal, currentShiftLabel);
 
   submitBtn.disabled = true;
-  submitBtn.textContent = 'Nagpapadala…';
+  submitBtn.textContent = 'Sending…';
   try{
     const {ref,push,set} = window._fbFns;
     const newRef = push(ref(window._fbDB,'shiftSwitchRequests'));
@@ -1113,8 +1113,8 @@ async function ssSubmitRequest(){
     });
     msg.style.color='#2E7D32';
     msg.textContent = partnerPlan
-      ? '✅ Naipadala! Kailangan munang sagutin ni '+partnerPlan.partnerName+', tapos hintayin na ma-approve.'
-      : '✅ Naipadala! Hintayin na lang ma-approve.';
+      ? '✅ Sent! '+partnerPlan.partnerName+' needs to respond first, then wait for approval.'
+      : '✅ Sent! Just wait for approval now.';
     document.getElementById('ss-note').value='';
     reqSel.value='';
     // Button stays disabled on success — the form closes right after anyway
@@ -1127,11 +1127,11 @@ async function ssSubmitRequest(){
     // Shown in full on purpose — no console/F12 on a tablet, so this line
     // is the only way to see WHY it failed if it ever happens again
     // (e.g. a Firebase rules rejection vs. something else).
-    msg.textContent='⚠️ Hindi naipadala. Subukan ulit. ('
+    msg.textContent='⚠️ Could not send. Try again. ('
       +((e&&e.code)||(e&&e.message)||String(e))+')';
   }
   submitBtn.disabled = false;
-  submitBtn.textContent = '📨 Ipadala ang Request';
+  submitBtn.textContent = '📨 Send the Request';
 }
 
 window.ssToggleForm = ssToggleForm;
@@ -1345,7 +1345,7 @@ function setSyncStatus(state,label){
 //  CLOCK ACTION
 // ══════════════════════════════════════════════════════
 async function doAction(action){
-  if(punchBusy){ showToast('⏳ Sandali lang — sine-save pa…'); return; }
+  if(punchBusy){ showToast('⏳ One moment — still saving…'); return; }
   const empId=document.getElementById('emp-select').value;
   if(!empId){ showToast('⚠️ Select your name first.'); return; }
 
@@ -1363,7 +1363,7 @@ async function doAction(action){
   // convenience, not a guarantee — anything that re-enables it early would
   // otherwise let a blank punch through.
   if(!currentPos || currentDist===null){
-    showToast('📡 Hindi pa alam ang lokasyon — hindi pa pwedeng mag-time in.');
+    showToast('📡 Location not yet known — cannot time in yet.');
     return;
   }
   if(branchCfg.enforceGeo&&action==='in'){

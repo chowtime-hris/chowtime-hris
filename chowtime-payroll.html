@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261219-215000 -->
+<!-- BUILD:20261219-223500 -->
 </head>
 <body>
 
@@ -288,7 +288,7 @@ tbody td{padding:9px 11px;}
 
     <div class="panel" style="background:var(--surface);border:1px solid var(--brand);margin-bottom:16px;">
       <div class="panel-title"><span>🎉</span> Bulk-set Holiday — ALL Employees</div>
-      <div class="alert alert-info">Isang beses lang i-set dito, mala-mark na ang lahat ng employee (lahat ng branch) para sa petsang ito — hindi mo na kailangan isa-isahin sa DTR.</div>
+      <div class="alert alert-info">Set this once here and every employee, across all branches, gets marked for this date — no need to do it one by one in the DTR.</div>
       <div style="display:flex;gap:12px;margin-bottom:10px;flex-wrap:wrap;align-items:flex-end;">
         <div class="form-group">
           <label>Date</label>
@@ -609,7 +609,7 @@ tbody td{padding:9px 11px;}
 <div id="page-thirteenth" class="page">
   <div class="panel">
     <div class="panel-title"><span>🎁</span> 13th Month Pay</div>
-    <div class="alert alert-info">13th Month Pay = Total Basic Pay Earned (sa mga na-release na cutoff) ÷ 12. First ₱90,000 is tax-exempt per TRAIN Law.</div>
+    <div class="alert alert-info">13th Month Pay = Total Basic Pay Earned (from released cutoffs) ÷ 12. First ₱90,000 is tax-exempt per TRAIN Law.</div>
     <div class="form-group" style="max-width:220px;margin-bottom:14px;">
       <label>Year</label>
       <select id="thirteenth-year" onchange="renderThirteenth()" style="padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:14px;"></select>
@@ -1034,7 +1034,7 @@ tbody td{padding:9px 11px;}
           <img id="gcash-qr-preview" style="max-width:110px;max-height:110px;border:1px solid var(--line);border-radius:8px;display:none;object-fit:contain;">
           <button type="button" class="btn btn-secondary" id="qr-remove-btn" style="display:none;" onclick="removeQRPreview()">🗑 Remove QR</button>
         </div>
-        <div style="font-size:11px;color:var(--muted);margin-top:4px;">I-upload ang screenshot ng QR na ipinadala ng empleyado (GCash o bank). Awtomatikong ia-resize para hindi bumigat.</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:4px;">Upload the screenshot of the QR the employee sent (GCash or bank). It will be automatically resized so it isn't too large.</div>
       </div>
     </div>
     <div style="display:flex;gap:10px;margin-top:18px;">
@@ -2226,14 +2226,14 @@ function bulkSetHoliday() {
     msgEl.style.color = ok ? 'var(--green)' : 'var(--red)';
     msgEl.textContent = text;
   };
-  if (!dateStr) { showMsg('⚠️ Pumili muna ng petsa.', false); return; }
-  if (!employees.length) { showMsg('⚠️ Walang naka-save na employee.', false); return; }
+  if (!dateStr) { showMsg('⚠️ Please select a date first.', false); return; }
+  if (!employees.length) { showMsg('⚠️ No saved employees.', false); return; }
 
   const label = value === 'RH' ? 'Regular Holiday'
     : value === 'SH' ? 'Special Holiday'
     : value === 'RD' ? 'Rest Day'
-    : '— (tatanggalin ang holiday mark)';
-  if (!confirm(`I-mark ang ${dateStr} bilang "${label}" para sa LAHAT ng ${employees.length} employee, sa LAHAT ng branch?`)) return;
+    : '— (will remove the holiday mark)';
+  if (!confirm(`Mark ${dateStr} as "${label}" for ALL ${employees.length} employees, across ALL branches?`)) return;
 
   const periodKey = getPeriodKey(dateStr);
   employees.forEach(emp => {
@@ -2260,7 +2260,7 @@ function bulkSetHoliday() {
     }
   });
 
-  showMsg(`✅ Na-mark ang ${dateStr} bilang "${label}" para sa lahat ng ${employees.length} employee.`, true);
+  showMsg(`✅ Marked ${dateStr} as "${label}" for all ${employees.length} employees.`, true);
   showToastAdmin && showToastAdmin('✅ Bulk holiday update saved & synced!');
   // Refresh whichever DTR views happen to be on screen so the change is
   // visible immediately — each of these is already a no-op when nothing is
@@ -2844,13 +2844,13 @@ function copyWeekToMonth(){
   const mmMatch=choice.trim().match(/^(\d{1,2})\s*\/\s*(\d{4})$/);
   if(mmMatch){
     const monNum=parseInt(mmMatch[1],10)-1, yrNum=parseInt(mmMatch[2],10);
-    if(monNum<0||monNum>11){ alert('Invalid month — dapat 1 hanggang 12.'); return; }
+    if(monNum<0||monNum>11){ alert('Invalid month — must be 1 to 12.'); return; }
     target={year:yrNum, month:monNum,
       label:new Date(yrNum,monNum,1).toLocaleDateString('en-PH',{month:'long',year:'numeric'})};
   }else{
     const idx=parseInt(choice,10)-1;
     if(isNaN(idx) || !monthsInWeek[idx]){
-      alert('Hindi maintindihan ang sagot. I-type ang bilang (hal. 1), o MM/YYYY (hal. 12/2026).');
+      alert('Could not understand that answer. Type the number (e.g. 1), or MM/YYYY (e.g. 12/2026).');
       return;
     }
     target=monthsInWeek[idx];
@@ -3087,7 +3087,7 @@ function approveSwitchRequest(id){
   // A partner who hasn't answered yet means this can't be approved: there's
   // no "auto-switch the partner anyway" fallback the way there used to be.
   if(r.needsPartnerAck && r.partnerStatus!=='accepted'){
-    alert('Hintayin munang sagutin ni '+(r.partnerName||'ang partner')+' bago ito ma-approve.');
+    alert('Wait for '+(r.partnerName||'the partner')+' to respond first before this can be approved.');
     return;
   }
   if(!confirm('Approve this switch?\n\n'+r.empName+' — '+r.dateStr+'\n'
@@ -3604,7 +3604,7 @@ function handleQRUpload(ev) {
       const removeBtn = document.getElementById('qr-remove-btn');
       if (removeBtn) removeBtn.style.display = 'inline-block';
     };
-    img.onerror = function() { alert('Hindi ma-read ang image na ito. Subukan ulit ng ibang file.'); };
+    img.onerror = function() { alert('Could not read this image. Try a different file.'); };
     img.src = e.target.result;
   };
   reader.readAsDataURL(file);
@@ -3631,7 +3631,7 @@ function showEmployeeQR(empId, netPay, periodLabel) {
   const emp = employees.find(e => e.id === empId);
   if (!emp) return;
   if (!emp.gcashQR) {
-    alert(`Walang naka-save na Bank/GCash QR para kay ${emp.name}.\n\nI-upload muna sa Employee 201 File (tap "Edit" sa pangalan niya).`);
+    alert(`No saved Bank/GCash QR for ${emp.name}.\n\nUpload one first in the Employee 201 File (tap "Edit" on their name).`);
     return;
   }
   document.getElementById('qr-view-name').textContent = `📱 ${emp.name}`;
@@ -5964,7 +5964,7 @@ async function writePayslipConfirmAndGetLink(staffId, staffName, pKey, snapshotT
 }
 function payslipEmailFooter(link){
   return link
-    ? '\n\n---\nKung walang concern, i-click ang link para mag-Confirm — doon mo rin pwedeng iwan ang Comment kung may concern ka:\n'+link
+    ? '\n\n---\nIf you have no concerns, click the link to Confirm — you can also leave a Comment there if you have a concern:\n'+link
     : '';
 }
 
@@ -5995,7 +5995,7 @@ let emailQueueStats = {sent:0, skipped:0};
 function openEmailAllModal() {
   const pKey = document.getElementById('slip-period').value || getPeriod().key;
   if (!unreleasedPayslipOk(pKey)) return;
-  if (!employees.length) { alert('Walang naka-save na employee.'); return; }
+  if (!employees.length) { alert('No saved employees.'); return; }
   emailQueue = employees.slice();
   emailQueueIdx = 0;
   emailQueueStats = {sent:0, skipped:0};
@@ -6010,8 +6010,8 @@ function renderEmailQueueStep() {
   const actions = document.getElementById('email-all-actions');
   if (emailQueueIdx >= emailQueue.length) {
     box.innerHTML = `<div style="text-align:center;padding:16px 0;">
-      <div style="font-size:15px;font-weight:700;color:var(--green);margin-bottom:6px;">✅ Tapos na ang listahan!</div>
-      <div style="font-size:13px;color:var(--muted);">Na-send: ${emailQueueStats.sent} &nbsp;|&nbsp; Na-skip: ${emailQueueStats.skipped}</div>
+      <div style="font-size:15px;font-weight:700;color:var(--green);margin-bottom:6px;">✅ List complete!</div>
+      <div style="font-size:13px;color:var(--muted);">Sent: ${emailQueueStats.sent} &nbsp;|&nbsp; Skipped: ${emailQueueStats.skipped}</div>
     </div>`;
     actions.innerHTML = `<button class="btn btn-secondary" onclick="closeModal('email-all-modal')">Close</button>`;
     return;
@@ -6034,7 +6034,7 @@ async function sendCurrentQueueItem() {
   const pKey = document.getElementById('slip-period').value || getPeriod().key;
   const addrInput = document.getElementById('email-all-addr');
   const email = (addrInput && addrInput.value.trim()) || '';
-  if (!email) { alert(`Walang email para kay ${emp.name}. Lagyan muna sa box o i-Skip.`); return; }
+  if (!email) { alert(`No email for ${emp.name}. Enter one in the box first, or Skip.`); return; }
   const {subject, body} = buildPayslipEmailContent(emp, pKey);
   const link = await writePayslipConfirmAndGetLink(emp.id, emp.name, pKey, body);
   const fullBody = body + payslipEmailFooter(link);
