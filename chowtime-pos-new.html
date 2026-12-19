@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261219-181500 -->
+<!-- BUILD:20261219-221500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -22166,18 +22166,37 @@ function App(){
           const cnForDate=(cashCounts||[])
             .find(x=>x.branch===zBr&&x.date===(zSel||localDate())
               &&x.variance!==undefined);
+          // Hoisted out of the block below so the "as of last count" note
+          // near SHORT/OVER further down can read it too.
+          const cnFrozen=cnForDate
+            ? ((zSel||localDate())!==localDate()||!!cnForDate.isClosing)
+            : true;
           if(cnForDate){
-            // Expected Cash has to come from the SAME record as Short/Over,
-            // or the three numbers stop adding up on screen (Norman caught
-            // this: WSFP Dec10 showed Expected 5,368.10, Counted 5,372.00 —
-            // which is +3.90 — right next to a Short/Over of −356.10 from
-            // Cash Count's own, different opening-fund chain). So Expected
-            // Cash, Counted Cash and Short/Over now all come from Cash
-            // Count together, never mixed with this page's own live figure.
-            zd.cashOnHand=Math.round((Number(cnForDate.expectedCash)||0)*100)/100;
-            zd.totalCash=zd.cashOnHand;
+            // A past day's count is frozen — nothing about it changes
+            // anymore, so Expected Cash can safely come from it too (that's
+            // the WSFP Dec10 fix: Expected 5,368.10/Counted 5,372.00 sitting
+            // next to a Short/Over of −356.10 from a different opening-fund
+            // chain — all three now read from the one record together).
+            // "Today, still live" is different on purpose: sales keep
+            // coming in after a count is taken, so a count made mid-shift
+            // (not the day's actual Close Day) goes stale within the hour.
+            // Confirmed 2026-12-19 (CT-WMBL): Expected Cash showed ₱7,273.80
+            // from an earlier count while Opening Fund/Cash Sales/Expenses
+            // above it had already moved on — none of it added up anymore.
+            // Once the day is actually closed (isClosing), or it's simply a
+            // past date, the count IS the day's final word, so Expected
+            // Cash follows it too; until then, Expected Cash stays live and
+            // only Counted Cash/Short-Over borrow from the last count taken
+            // (same as buildZ's own figure — "if I compare the last count to
+            // what's expected right now").
+            if(cnFrozen){
+              zd.cashOnHand=Math.round((Number(cnForDate.expectedCash)||0)*100)/100;
+              zd.totalCash=zd.cashOnHand;
+              zd.shortOver=Math.round((Number(cnForDate.variance)||0)*100)/100;
+            }else{
+              zd.shortOver=Math.round(((Number(cnForDate.totalCash)||0)-zd.totalCash)*100)/100;
+            }
             zd.countedCash=Math.round((Number(cnForDate.totalCash)||0)*100)/100;
-            zd.shortOver=Math.round((Number(cnForDate.variance)||0)*100)/100;
             zd.countedBy=cnForDate.countedBy||zd.countedBy||"";
             zd.varianceNote=cnForDate.note||zd.varianceNote||"";
           }
@@ -22368,6 +22387,12 @@ function App(){
                     color:Math.abs(zd.shortOver)<0.01?C.success
                       :(zd.shortOver>0?C.info:C.danger)}},
                     (zd.shortOver>=0?"+":"")+"₱"+peso(zd.shortOver))),
+                !!cnForDate&&!cnFrozen&&h("div",{style:{fontSize:11,
+                  color:C.muted,marginTop:2,fontStyle:"italic"}},
+                  "Counted \u20b1"+peso(Number(cnForDate.totalCash)||0)
+                  +" at the last count today, compared against Expected "
+                  +"Cash right now \u2014 not yet a Close Day. Recount or "
+                  +"close the day for a final figure."),
 
                 // Settled after the count, exactly like the receipt. Always
                 // rendered: a hidden section reads as "no remittance" whether
