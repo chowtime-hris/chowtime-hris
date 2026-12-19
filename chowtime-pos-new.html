@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261219-164500 -->
+<!-- BUILD:20261219-172500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -10563,6 +10563,104 @@ function sameBranch(a,b){
   return String(a||"").trim().toLowerCase()===String(b||"").trim().toLowerCase();
 }
 
+// Cash Count's own Opening Fund chain (CashCountPage: "the most recent
+// prior date with a closingBalance") can go stale at the exact moment a
+// count is saved — confirmed on CT-WSFP 2026-12-10, whose saved variance
+// implied an opening fund ₱360 higher than what the prior day actually
+// carried. closingBalance itself (totalCash - remittanceField) never
+// depends on the opening fund, so it is NOT in question — only the
+// openingFund/expectedCash/variance a record stored can be wrong, and only
+// when that record relied on the carry (openingSource!=="logged"). This
+// walks each branch's saved counts in date order and recomputes what the
+// chain SHOULD have produced, using nothing but each record's own already-
+// stored fields — no need to re-read orders/cash log/expenses for every
+// past day. preview-only when apply is false; writes only the records
+// actually found to differ when apply is true, keeping the old figures in
+// an amendments trail exactly like the existing per-day Recompute.
+async function auditCashCountOpenings(db,apply,byName){
+  const snap=await getDocs(collection(db,"cash_counts"));
+  const all=snap.docs.map(d=>({...d.data(),_docId:d.id}));
+  const byBranch={};
+  all.forEach(r=>{
+    const b=r.branch||"";
+    if(!b)return;
+    (byBranch[b]=byBranch[b]||[]).push(r);
+  });
+  const changes=[];
+  Object.keys(byBranch).forEach(b=>{
+    const list=byBranch[b].slice()
+      .sort((a,c)=>String(a.date||"").localeCompare(String(c.date||"")));
+    let carry=0, first=true;
+    list.forEach(r=>{
+      const openingFund=Number(r.openingFund)||0;
+      const openingSource=r.openingSource||"";
+      const totalCash=Number(r.totalCash)||0;
+      const remitField=Number(r.remittanceField!==undefined
+        ?r.remittanceField:r.remittance)||0;
+      const correctClosing=Math.round((totalCash-remitField)*100)/100;
+      const hasComponents=r.todaySales!==undefined&&r.cashIn!==undefined
+        &&r.cashOut!==undefined&&r.expenses!==undefined
+        &&r.expectedCash!==undefined;
+      let correctOpening;
+      if(first||!hasComponents||(openingSource==="logged"&&openingFund>0)){
+        // First record in the chain, an explicitly logged Opening Fund that
+        // day, or a record too old to have the stored components this audit
+        // needs — none of these are something to second-guess here.
+        correctOpening=openingFund;
+      } else {
+        correctOpening=carry;
+      }
+      if(hasComponents&&!first&&Math.abs(correctOpening-openingFund)>0.01){
+        const todaySales=Number(r.todaySales)||0;
+        const cashIn=Number(r.cashIn)||0;
+        const cashOut=Number(r.cashOut)||0;
+        const expenses=Number(r.expenses)||0;
+        const correctExpected=Math.round(
+          (correctOpening+todaySales+cashIn-cashOut-expenses)*100)/100;
+        const correctVariance=Math.round((totalCash-correctExpected)*100)/100;
+        changes.push({
+          branch:b,branchName:r.branchName||b,date:r.date,_docId:r._docId,
+          oldOpening:openingFund,newOpening:correctOpening,
+          oldExpected:Number(r.expectedCash)||0,newExpected:correctExpected,
+          oldVariance:Number(r.variance)||0,newVariance:correctVariance,
+          totalCash,remitField,
+        });
+      }
+      carry=correctClosing;
+      first=false;
+    });
+  });
+  changes.sort((a,b2)=>(a.branch+a.date).localeCompare(b2.branch+b2.date));
+  if(!apply||!changes.length) return {changes,applied:0,errors:[]};
+  let applied=0; const errors=[];
+  for(const c of changes){
+    try{
+      const ref=doc(db,"cash_counts",c._docId);
+      const cur=await getDoc(ref);
+      const curData=cur.exists()?(cur.data()||{}):{};
+      const hist=Array.isArray(curData.amendments)?curData.amendments.slice():[];
+      hist.push({on:localDate(),by:byName||"",
+        openingFund:curData.openingFund,expectedCash:curData.expectedCash,
+        variance:curData.variance,
+        reason:"Bulk opening-fund chain correction"});
+      await updateDoc(ref,{
+        openingFund:c.newOpening,
+        expectedCash:c.newExpected,
+        variance:c.newVariance,
+        openingSource:"corrected-chain",
+        amendments:hist,
+        amendedBy:byName||"",
+        amendedAt:serverTimestamp(),
+        amendReason:"Bulk opening-fund chain correction \u2014 "+localDate(),
+      });
+      applied++;
+    }catch(e){
+      errors.push(c.branch+" "+c.date+": "+String((e&&e.message)||e).slice(0,80));
+    }
+  }
+  return {changes,applied,errors};
+}
+
 async function rollupDay(db,branch,date,vatMode,byName){
   try{
     // Query by date only — a single equality filter needs no composite index.
@@ -15539,6 +15637,18 @@ function App(){
   const [bfTo,setBfTo]=useState(localDate());
   const [bfBusy,setBfBusy]=useState(false);
   const [bfLog,setBfLog]=useState(null);
+  // Cash Count opening-fund chain audit (2026-12-19) — the carried Opening
+  // Fund a count used at the moment it was saved can be wrong even though
+  // the drawer itself (totalCash) and the remittance were counted correctly
+  // — confirmed on CT-WSFP 2026-12-10, whose saved variance (-356.10)
+  // implied an opening of ₱480 when the actual prior day's carried balance
+  // was ₱120, making the true variance +3.90. Preview first, apply only
+  // after review — this rewrites saved financial records across every
+  // branch and date.
+  const [caBusy,setCaBusy]=useState(false);
+  const [caPreview,setCaPreview]=useState(null);
+  const [caApplyBusy,setCaApplyBusy]=useState(false);
+  const [caApplyLog,setCaApplyLog]=useState(null);
   const [zHist,setZHist]=useState([]);                   // saved daily_sales (this branch)
   const [zHistAll,setZHistAll]=useState([]);             // every branch, for Reports
   // Persistent (not a fading toast) — so a failed daily_sales load can
@@ -21637,6 +21747,12 @@ function App(){
               const cn=(cashCounts||[]).find(x=>x.branch===r.branch
                 &&x.date===r.date&&x.variance!==undefined);
               return cn?Object.assign({},r,{
+                // Expected Cash moves with it, or this list has the same
+                // problem the Z-Reading page had: an Expected/Counted pair
+                // that no longer matches the Short/Over sitting right
+                // under them.
+                cashOnHand:cn.expectedCash!=null
+                  ?Math.round((Number(cn.expectedCash)||0)*100)/100:r.cashOnHand,
                 shortOver:Math.round((Number(cn.variance)||0)*100)/100,
                 countedCash:Math.round((Number(cn.totalCash)||0)*100)/100,
                 countedBy:cn.countedBy||r.countedBy,
@@ -22016,12 +22132,17 @@ function App(){
             .find(x=>x.branch===zBr&&x.date===(zSel||localDate())
               &&x.variance!==undefined);
           if(cnForDate){
-            zd.shortOver=Math.round((Number(cnForDate.variance)||0)*100)/100;
-            // Counted Cash only (the actual physical count) — NOT the
-            // "EXPECTED CASH" banner/TOTAL CASH figure above, which is a
-            // calculated number and stays as-is; only what gets compared
-            // against it (Short/Over) and the Counted Cash row change here.
+            // Expected Cash has to come from the SAME record as Short/Over,
+            // or the three numbers stop adding up on screen (Norman caught
+            // this: WSFP Dec10 showed Expected 5,368.10, Counted 5,372.00 —
+            // which is +3.90 — right next to a Short/Over of −356.10 from
+            // Cash Count's own, different opening-fund chain). So Expected
+            // Cash, Counted Cash and Short/Over now all come from Cash
+            // Count together, never mixed with this page's own live figure.
+            zd.cashOnHand=Math.round((Number(cnForDate.expectedCash)||0)*100)/100;
+            zd.totalCash=zd.cashOnHand;
             zd.countedCash=Math.round((Number(cnForDate.totalCash)||0)*100)/100;
+            zd.shortOver=Math.round((Number(cnForDate.variance)||0)*100)/100;
             zd.countedBy=cnForDate.countedBy||zd.countedBy||"";
             zd.varianceNote=cnForDate.note||zd.varianceNote||"";
           }
@@ -22527,6 +22648,117 @@ function App(){
                   bfLog.errors.slice(0,10).map((e,i)=>h("div",{key:i,
                     style:{marginTop:3}},e)))
               )
+            ),
+
+            // Cash Count opening-fund chain audit — owner/commissary only,
+            // same gate as Backfill above. Preview first, apply only after
+            // review: this rewrites saved variances across every branch and
+            // date, not just the one being viewed right now.
+            (user.role==="owner"||user.role==="commissary")&&h("div",{
+              style:{background:"#fff",border:"1px solid "+C.border,
+                borderRadius:12,padding:"14px 16px",marginTop:14}},
+              h("div",{style:{fontSize:14,fontWeight:800,marginBottom:3}},
+                "🧮 Audit Cash Count Opening Funds"),
+              h("div",{style:{fontSize:13,color:C.muted,marginBottom:10,
+                lineHeight:1.5}},
+                "Walks every branch's saved Cash Counts in date order and "
+                +"checks the Opening Fund each one carried forward against "
+                +"what the prior day actually closed with. Confirmed wrong "
+                +"on CT-WSFP 2026-12-10 (saved short \u20b1356.10, should "
+                +"have been over \u20b13.90). Preview shows what would "
+                +"change \u2014 nothing is written until you apply it, and "
+                +"applying keeps the old figures in each record's own "
+                +"amendment history, same as Recompute above."),
+              h("div",{style:{display:"flex",gap:8,flexWrap:"wrap"}},
+                h("button",{disabled:caBusy,
+                  onClick:async()=>{
+                    setCaBusy(true);setCaApplyLog(null);
+                    try{
+                      const r=await auditCashCountOpenings(db,false,user.name);
+                      setCaPreview(r.changes);
+                      showT(r.changes.length
+                        ? (r.changes.length+" record(s) found with a wrong "
+                           +"carried Opening Fund")
+                        : "None found \u2014 every saved count's Opening "
+                          +"Fund matches the prior day's close",
+                        r.changes.length?"warn":"ok");
+                    }catch(e){
+                      showT("Audit failed: "
+                        +String((e&&e.message)||e).slice(0,90),"err");
+                    }
+                    setCaBusy(false);
+                  },
+                  style:{padding:"9px 16px",borderRadius:8,border:"none",
+                    background:caBusy?"#ccc":C.primary,color:"#fff",
+                    fontWeight:800,fontSize:13,
+                    cursor:caBusy?"wait":"pointer"}},
+                  caBusy?"Checking\u2026":"\ud83d\udd0e Preview"),
+                caPreview&&caPreview.length>0&&h("button",{disabled:caApplyBusy,
+                  onClick:async()=>{
+                    if(!confirm("Apply "+caPreview.length+" correction(s) "
+                      +"across every branch and date shown below?\n\n"
+                      +"Each record's current figures are kept in its own "
+                      +"amendment history \u2014 nothing is overwritten "
+                      +"without a trace, and this can be reviewed per "
+                      +"record afterward. Continue?"))return;
+                    setCaApplyBusy(true);
+                    try{
+                      const r=await auditCashCountOpenings(db,true,user.name);
+                      setCaPreview(r.changes.length?r.changes:[]);
+                      setCaApplyLog({applied:r.applied,
+                        total:r.changes.length,errors:r.errors});
+                      showT(r.errors.length
+                        ? (r.applied+" corrected, "+r.errors.length
+                           +" failed \u2014 see below")
+                        : (r.applied+" record(s) corrected"),
+                        r.errors.length?"err":"ok");
+                    }catch(e){
+                      showT("Apply failed: "
+                        +String((e&&e.message)||e).slice(0,90),"err");
+                    }
+                    setCaApplyBusy(false);
+                  },
+                  style:{padding:"9px 16px",borderRadius:8,border:"none",
+                    background:caApplyBusy?"#ccc":C.danger,color:"#fff",
+                    fontWeight:800,fontSize:13,
+                    cursor:caApplyBusy?"wait":"pointer"}},
+                  caApplyBusy
+                    ?"Applying\u2026"
+                    :"\u26a0\ufe0f Apply "+caPreview.length+" correction(s)")
+              ),
+              caPreview&&caPreview.length>0&&h("div",{style:{marginTop:11,
+                maxHeight:320,overflow:"auto",background:C.bg,borderRadius:8,
+                padding:"4px 11px"}},
+                caPreview.map((c,i)=>h("div",{key:i,style:{
+                    display:"flex",justifyContent:"space-between",gap:8,
+                    fontSize:12,padding:"7px 0",
+                    borderTop:i>0?"1px solid "+C.border:"none"}},
+                  h("div",null,
+                    h("div",{style:{fontWeight:700}},
+                      (c.branchName||c.branch)+" \u00b7 "+c.date),
+                    h("div",{style:{color:C.muted,fontSize:11}},
+                      "Opening: \u20b1"+peso(c.oldOpening)+" \u2192 \u20b1"
+                      +peso(c.newOpening))),
+                  h("div",{style:{textAlign:"right"}},
+                    h("div",{style:{color:C.muted,fontSize:11}},
+                      "was "+(c.oldVariance>=0?"+":"\u2212")+"\u20b1"
+                      +peso(Math.abs(c.oldVariance))),
+                    h("div",{style:{fontWeight:800,
+                      color:c.newVariance>=0?C.success:C.danger}},
+                      "now "+(c.newVariance>=0?"+":"\u2212")+"\u20b1"
+                      +peso(Math.abs(c.newVariance)))))
+                )
+              ),
+              caApplyLog&&h("div",{style:{marginTop:11,fontSize:13,
+                color:C.text}},
+                caApplyLog.applied+" / "+caApplyLog.total+" corrected",
+                caApplyLog.errors&&caApplyLog.errors.length>0&&h("div",{
+                  style:{marginTop:8,padding:"8px 10px",background:"#FFEBEE",
+                    border:"1px solid #FFCDD2",borderRadius:7,fontSize:12,
+                    color:"#C62828"}},
+                  h("b",null,caApplyLog.errors.length+" failed:"),
+                  caApplyLog.errors.slice(0,10).map((e,i)=>h("div",{key:i,
+                    style:{marginTop:3}},e))))
             )
           );
         })(),
