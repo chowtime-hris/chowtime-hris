@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261219-172500 -->
+<!-- BUILD:20261219-180000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -15649,6 +15649,34 @@ function App(){
   const [caPreview,setCaPreview]=useState(null);
   const [caApplyBusy,setCaApplyBusy]=useState(false);
   const [caApplyLog,setCaApplyLog]=useState(null);
+  // Backfill a missing Cash Count (2026-12-19) — for a day nobody counted
+  // at all (CT-WSNJ, 2026-12-18: zero cash_counts record), not for
+  // correcting a day that WAS counted — that stays Amend-only, on purpose,
+  // so this never becomes a second way to edit an existing day. bmCheck
+  // always re-reads straight from Firestore (never the possibly-windowed
+  // cashCounts state) before allowing a save, so a record just outside
+  // whatever range happens to be loaded can never get silently overwritten.
+  const [bmBranch,setBmBranch]=useState("");
+  const [bmDate,setBmDate]=useState("");
+  const [bmCheck,setBmCheck]=useState(null);   // {loading,exists,data}
+  const [bmTotalCash,setBmTotalCash]=useState("");
+  const [bmRemit,setBmRemit]=useState("");
+  const [bmCountedBy,setBmCountedBy]=useState("");
+  const [bmNote,setBmNote]=useState("");
+  const [bmBusy,setBmBusy]=useState(false);
+  useEffect(()=>{
+    if(!bmBranch||!bmDate){ setBmCheck(null); return; }
+    let cancelled=false;
+    setBmCheck({loading:true});
+    getDoc(doc(db,"cash_counts",bmBranch+"_"+bmDate)).then(snap=>{
+      if(cancelled)return;
+      setBmCheck({loading:false,exists:snap.exists(),data:snap.exists()?snap.data():null});
+    }).catch(e=>{
+      if(cancelled)return;
+      setBmCheck({loading:false,exists:null,err:String((e&&e.message)||e)});
+    });
+    return ()=>{cancelled=true;};
+  },[bmBranch,bmDate,db]);
   const [zHist,setZHist]=useState([]);                   // saved daily_sales (this branch)
   const [zHistAll,setZHistAll]=useState([]);             // every branch, for Reports
   // Persistent (not a fading toast) — so a failed daily_sales load can
@@ -22760,6 +22788,220 @@ function App(){
                   caApplyLog.errors.slice(0,10).map((e,i)=>h("div",{key:i,
                     style:{marginTop:3}},e))))
             )
+          );
+        })(),
+
+        // Backfill a missing Cash Count — for a day NOBODY counted at all
+        // (CT-WSNJ, 2026-12-18: no cash_counts record exists, so there is
+        // nothing for Amend to open). Owner/commissary only, same gate as
+        // the tools above. Deliberately narrow: it refuses outright the
+        // moment a record already exists for the branch+date picked —
+        // editing an existing day stays Amend-only, on Cash Count itself,
+        // so this never grows into a second way to change a day that was
+        // already counted.
+        (user.role==="owner"||user.role==="commissary")&&page==="z_reading"&&(()=>{
+          const pickableBranches=(branches||[]).filter(b=>b&&b.id!=="ct-main");
+          const bmIsTargetDate=(o)=>{
+            if(o.date) return o.date===bmDate;
+            const t=o.timestamp&&o.timestamp.toDate?o.timestamp.toDate():null;
+            return t?localDate(t)===bmDate:false;
+          };
+          const bmIsOpeningEntry=(c)=>c.type==="in"&&/opening/i.test(c.desc||"");
+          const bmReady=bmBranch&&bmDate&&bmCheck&&!bmCheck.loading&&bmCheck.exists===false;
+          const bmDayLog=bmReady?(cashLog||[]).filter(c=>c.branch===bmBranch
+            &&(c.date===bmDate||bmIsTargetDate(c))):[];
+          const bmSales=bmReady?(orders||[]).filter(o=>o.branch===bmBranch
+            &&o.status!=="cancelled"&&o.status!=="void"&&bmIsTargetDate(o))
+            .reduce((s,o)=>s+payAmtOf(o,"cash"),0):0;
+          const bmCashIn=bmDayLog.filter(c=>c.type==="in"&&!bmIsOpeningEntry(c))
+            .reduce((s,c)=>s+(Number(c.amount)||0),0);
+          const bmCashOut=bmDayLog.filter(c=>c.type==="out"&&!isExpenseCopy(c))
+            .reduce((s,c)=>s+(Number(c.amount)||0),0);
+          const bmExpensesDay=bmReady?(expenses||[]).filter(e=>e.branch===bmBranch
+            &&String(e.date||"")===bmDate).reduce((s,e)=>s+(Number(e.amount)||0),0):0;
+          const bmLoggedOpening=bmDayLog.filter(bmIsOpeningEntry)
+            .reduce((s,c)=>s+(Number(c.amount)||0),0);
+          // Best-effort preview from whatever's already loaded client-side —
+          // not the authoritative existence check above (that one always
+          // re-reads Firestore directly). If this preview's chain turns out
+          // stale once saved, the Audit tool above catches and fixes it —
+          // that's exactly the gap it was built for.
+          const bmPrevRecord=bmReady?(cashCounts||[])
+            .filter(c=>c.branch===bmBranch&&c.date<bmDate&&c.closingBalance!==undefined)
+            .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0]:null;
+          const bmOpeningFund=bmLoggedOpening>0?bmLoggedOpening
+            :Number(bmPrevRecord&&bmPrevRecord.closingBalance)||0;
+          const bmOpeningSource=bmLoggedOpening>0?"logged":(bmPrevRecord?"carried":"none");
+          const bmExpected=Math.round(
+            (bmOpeningFund+bmSales+bmCashIn-bmCashOut-bmExpensesDay)*100)/100;
+          const bmTotalNum=parseFloat(bmTotalCash)||0;
+          const bmRemitNum=parseFloat(bmRemit)||0;
+          const bmVariance=Math.round((bmTotalNum-bmExpected)*100)/100;
+          const bmClosing=Math.round((bmTotalNum-bmRemitNum)*100)/100;
+
+          const bmSave=async()=>{
+            if(!bmReady){showT("Pumili ng branch at petsa na wala pang record","warn");return;}
+            if(bmTotalNum<=0){showT("Ilagay ang Total Cash na nabilang","warn");return;}
+            if(!(bmCountedBy||"").trim()){showT("Ilagay ang pangalan ng bumilang","warn");return;}
+            if(Math.abs(bmVariance)>0.01&&!(bmNote||"").trim()){
+              showT("May Short/Over — kailangan ng note kung bakit","warn");return;
+            }
+            setBmBusy(true);
+            try{
+              const ref=doc(db,"cash_counts",bmBranch+"_"+bmDate);
+              const freshSnap=await getDoc(ref);
+              if(freshSnap.exists()){
+                setBmCheck({loading:false,exists:true,data:freshSnap.data()});
+                showT("May record na pala dito ngayon — gamitin ang Amend","err");
+                setBmBusy(false);return;
+              }
+              const bName=(branches.find(b=>b.id===bmBranch)||{}).full||bmBranch;
+              const payload={
+                branch:bmBranch,branchName:bName,date:bmDate,
+                counts:{},totalCash:bmTotalNum,billsTotal:0,coinsTotal:bmTotalNum,
+                openingFund:bmOpeningFund,openingSource:bmOpeningSource,
+                todaySales:bmSales,cashIn:bmCashIn,cashOut:bmCashOut,
+                expectedCash:bmExpected,expenses:bmExpensesDay,variance:bmVariance,
+                remittance:bmRemitNum,remittanceField:bmRemitNum,remittanceLogged:0,
+                closingBalance:bmClosing,note:(bmNote||"").trim(),
+                countedBy:(bmCountedBy||"").trim(),loggedInAs:user.name,
+                isClosing:true,
+                backfilled:true,backfilledBy:user.name,
+                backfilledAt:serverTimestamp(),
+                timestamp:serverTimestamp(),
+              };
+              await setDoc(ref,payload);
+              try{
+                await addDoc(collection(db,"cash_count_log"),Object.assign({},payload,{
+                  countDocId:bmBranch+"_"+bmDate,
+                  fingerprint:"BACKFILL:"+JSON.stringify(
+                    [bmTotalNum,bmRemitNum,bmNote,Date.now()]),
+                  time:new Date().toLocaleTimeString("en-PH",
+                    {hour:"2-digit",minute:"2-digit"}),
+                  savedAt:serverTimestamp()
+                }));
+              }catch(e2){console.warn("cash_count_log failed:",e2);}
+              showT("Na-save ang backfilled count para sa "+bmDate+" \u2713 \u2014 "
+                +"i-Preview yung Audit tool sa taas, baka may kailangang "
+                +"i-update na ibang araw ngayong may laman na ito","ok");
+              setBmBranch("");setBmDate("");setBmTotalCash("");setBmRemit("");
+              setBmCountedBy("");setBmNote("");setBmCheck(null);
+            }catch(e){
+              showT("Save failed: "+String((e&&e.message)||e).slice(0,90),"err");
+            }
+            setBmBusy(false);
+          };
+
+          return h("div",{style:{background:"#fff",border:"1px solid "+C.border,
+              borderRadius:12,padding:"14px 16px",marginTop:14}},
+            h("div",{style:{fontSize:14,fontWeight:800,marginBottom:3}},
+              "🗓️ Backfill a Missing Cash Count"),
+            h("div",{style:{fontSize:13,color:C.muted,marginBottom:10,
+              lineHeight:1.5}},
+              "Para lang sa isang araw na WALANG record kahit kailan — hindi "
+              +"ito pwedeng gamitin para baguhin ang araw na may existing na "
+              +"record (Amend sa Cash Count page ang gamitin doon)."),
+            h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",
+                gap:10,marginBottom:10}},
+              h("div",null,
+                h("label",{style:{fontSize:11,color:C.muted,fontWeight:700}},
+                  "BRANCH"),
+                h("select",{value:bmBranch,
+                  onChange:e=>{setBmBranch(e.target.value);setBmCheck(null);},
+                  style:{width:"100%",padding:"8px 9px",borderRadius:8,
+                    border:"1px solid "+C.border,fontSize:13}},
+                  h("option",{value:""},"— pumili —"),
+                  pickableBranches.map(b=>h("option",
+                    {key:b.id,value:b.id},b.name||b.id)))),
+              h("div",null,
+                h("label",{style:{fontSize:11,color:C.muted,fontWeight:700}},
+                  "PETSA"),
+                h("input",{type:"date",value:bmDate,max:localDate(),
+                  onChange:e=>{setBmDate(e.target.value);setBmCheck(null);},
+                  style:{width:"100%",padding:"8px 9px",borderRadius:8,
+                    border:"1px solid "+C.border,fontSize:13}}))
+            ),
+            bmCheck&&bmCheck.loading&&h("div",{style:{fontSize:13,
+              color:C.muted}},"Checking…"),
+            bmCheck&&!bmCheck.loading&&bmCheck.exists===true&&h("div",{
+              style:{padding:"9px 12px",background:"#FFF3CD",borderRadius:8,
+                fontSize:13,color:"#7a5500"}},
+              "\u26a0\ufe0f May record na dito (Counted Cash \u20b1"
+              +peso(Number(bmCheck.data&&bmCheck.data.totalCash)||0)
+              +") \u2014 gamitin ang Amend sa Cash Count page kung gusto mong "
+              +"baguhin ito, hindi dito."),
+            bmCheck&&!bmCheck.loading&&bmCheck.exists===false&&h("div",null,
+              h("div",{style:{background:C.bg,borderRadius:8,padding:"10px 12px",
+                  marginBottom:10,fontSize:13}},
+                h("div",{style:{display:"flex",justifyContent:"space-between",
+                    padding:"2px 0"}},
+                  h("span",{style:{color:C.muted}},"Opening Fund"),
+                  h("span",null,"\u20b1"+peso(bmOpeningFund)
+                    +(bmOpeningSource==="carried"?" (carried)"
+                      :bmOpeningSource==="logged"?" (logged)":" (wala)"))),
+                h("div",{style:{display:"flex",justifyContent:"space-between",
+                    padding:"2px 0"}},
+                  h("span",{style:{color:C.muted}},"Cash Sales"),
+                  h("span",null,"\u20b1"+peso(bmSales))),
+                h("div",{style:{display:"flex",justifyContent:"space-between",
+                    padding:"2px 0"}},
+                  h("span",{style:{color:C.muted}},"Cash In / Out"),
+                  h("span",null,"+\u20b1"+peso(bmCashIn)+" / \u2212\u20b1"+peso(bmCashOut))),
+                h("div",{style:{display:"flex",justifyContent:"space-between",
+                    padding:"2px 0"}},
+                  h("span",{style:{color:C.muted}},"Expenses"),
+                  h("span",null,"\u2212\u20b1"+peso(bmExpensesDay))),
+                h("div",{style:{display:"flex",justifyContent:"space-between",
+                    padding:"4px 0 0",fontWeight:800,
+                    borderTop:"1px solid "+C.border,marginTop:4}},
+                  h("span",null,"Expected Cash"),
+                  h("span",null,"\u20b1"+peso(bmExpected)))),
+              h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",
+                  gap:10,marginBottom:10}},
+                h("div",null,
+                  h("label",{style:{fontSize:11,color:C.muted,fontWeight:700}},
+                    "TOTAL CASH (nabilang)"),
+                  h("input",{type:"number",value:bmTotalCash,
+                    onChange:e=>setBmTotalCash(e.target.value),
+                    placeholder:"0.00",
+                    style:{width:"100%",padding:"8px 9px",borderRadius:8,
+                      border:"1px solid "+C.border,fontSize:13}})),
+                h("div",null,
+                  h("label",{style:{fontSize:11,color:C.muted,fontWeight:700}},
+                    "REMITTANCE"),
+                  h("input",{type:"number",value:bmRemit,
+                    onChange:e=>setBmRemit(e.target.value),
+                    placeholder:"0.00",
+                    style:{width:"100%",padding:"8px 9px",borderRadius:8,
+                      border:"1px solid "+C.border,fontSize:13}}))),
+              h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",
+                  gap:10,marginBottom:10}},
+                h("div",null,
+                  h("label",{style:{fontSize:11,color:C.muted,fontWeight:700}},
+                    "COUNTED BY"),
+                  h("input",{type:"text",value:bmCountedBy,
+                    onChange:e=>setBmCountedBy(e.target.value),
+                    style:{width:"100%",padding:"8px 9px",borderRadius:8,
+                      border:"1px solid "+C.border,fontSize:13}})),
+                h("div",null,
+                  h("label",{style:{fontSize:11,color:C.muted,fontWeight:700}},
+                    "NOTE"+(Math.abs(bmVariance)>0.01?" (required)":" (optional)")),
+                  h("input",{type:"text",value:bmNote,
+                    onChange:e=>setBmNote(e.target.value),
+                    style:{width:"100%",padding:"8px 9px",borderRadius:8,
+                      border:"1px solid "+C.border,fontSize:13}}))),
+              (bmTotalCash!==""||bmRemit!=="")&&h("div",{style:{fontSize:14,
+                  fontWeight:800,marginBottom:10,
+                  color:Math.abs(bmVariance)<0.01?C.text
+                    :(bmVariance>0?C.success:C.danger)}},
+                "Short/Over: "+(Math.abs(bmVariance)<0.01?"Balanced"
+                  :((bmVariance>0?"+":"\u2212")+"\u20b1"+peso(Math.abs(bmVariance))))
+                +"  \u00b7  Closing Balance: \u20b1"+peso(bmClosing)),
+              h("button",{disabled:bmBusy,onClick:bmSave,
+                style:{padding:"9px 16px",borderRadius:8,border:"none",
+                  background:bmBusy?"#ccc":C.primary,color:"#fff",
+                  fontWeight:800,fontSize:13,cursor:bmBusy?"wait":"pointer"}},
+                bmBusy?"Saving\u2026":"\ud83d\udcbe I-save ang Backfilled Count"))
           );
         })(),
 
