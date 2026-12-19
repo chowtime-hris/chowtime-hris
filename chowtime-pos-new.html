@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261219-153000 -->
+<!-- BUILD:20261219-161500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -24969,6 +24969,15 @@ function App(){
               exp:bExpDaily+bExpFixed,expDaily:bExpDaily,expFixed:bExpFixed,
               ca:bCA,vat:bVatMarkup,po:bPO,commi:bCommi,cashVar:bCashVar,
               cashShort:bCashShort,cashOver:bCashOver,
+              // Every closed day behind the two figures above, kept so the
+              // "All branches" view can list them per branch — this is the
+              // page an owner/commissary account actually uses to look at
+              // another branch; the single-branch STATEMENT further down
+              // this page is pinned to the signed-in account's OWN branch
+              // (ct-main here) and can't be switched to WSFP or any other
+              // branch, so a breakdown placed only there was unreachable.
+              cashMatches:bCashVarMatches.map(function(r){
+                return {date:r.date,variance:Number(r.variance)||0};}),
               cashVarN:bCashVarMatches.length,txns:bOrders.length,
               cogs:bCogs,cogsFromMove:bMoveCogs!=null,
               grossProfit:bGrossProfit,
@@ -25592,6 +25601,44 @@ function App(){
                 {fontWeight:900,
                  color:allNet?(wTot.net>=0?C.success:C.danger):C.muted})),
             )),
+
+            // Breakdown of exactly which closed days the CASH SHORT/CASH
+            // OVER columns above add up from, per branch — added 2026-12-19
+            // so a figure like WSFP's "Cash Over ₱7,690.30" can be checked
+            // date by date without going through Z-Reading one day at a
+            // time. Placed here (not only on the single-branch STATEMENT
+            // further down) because that STATEMENT is pinned to the
+            // signed-in account's own branch (ct-main) and can't be
+            // switched to WSFP or any other branch — this "All branches"
+            // view is the one an owner/commissary account actually uses to
+            // look at another branch.
+            wideRows.filter(function(r){return r.cashMatches&&r.cashMatches.length>0;})
+              .map(function(r){
+                return h("div",{key:r.b.id,style:{background:"#FAFAFA",
+                    border:"1px solid "+C.border,borderRadius:11,
+                    padding:"10px 13px",marginBottom:12}},
+                  h("div",{style:{fontSize:12,fontWeight:800,color:C.muted,
+                    marginBottom:6}},
+                    (r.b.name||r.b.id)+" — Cash Short/Over, closed days in "
+                      +"this range ("+r.cashMatches.length+")"),
+                  r.cashMatches.slice().sort(function(a,b){
+                      return String(a.date||"").localeCompare(String(b.date||""));
+                    })
+                    .map(function(m,i){
+                      const v=m.variance;
+                      return h("div",{key:i,style:{display:"flex",
+                        justifyContent:"space-between",fontSize:12,
+                        padding:"3px 0",
+                        borderTop:i>0?"1px solid "+C.border:"none"}},
+                        h("span",{style:{color:C.muted}},m.date),
+                        h("span",{style:{fontWeight:700,
+                          color:Math.abs(v)<0.01?C.muted
+                            :(v>0?C.success:C.danger)}},
+                          Math.abs(v)<0.01?"balanced"
+                            :((v>0?"+":"−")+"₱"+peso(Math.abs(v)))));
+                    })
+                );
+              }),
 
             // ── COMPANY SUMMARY: tax, sinking fund, profit share ──
             // Tax and Sinking Fund are both taken on OPERATING INCOME (same
