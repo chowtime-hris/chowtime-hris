@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261220-111800 -->
+<!-- BUILD:20261220-113500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -5904,6 +5904,47 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
               +"you enter here is only used as a fallback for a size left "
               +"blank."),
 
+            // Auto-shift thresholds — ONE pair of ₱ boxes for the whole
+            // item, covering every size/variant (2026-12-20, at Norman's
+            // request: margins and requirement amounts are the same across
+            // sizes in practice, so a separate box per size was redundant
+            // and error-prone). Chowtime Main POS only — see getLineThresholds
+            // and autoPriceType in App(). Leave a box blank to disable that
+            // tier's auto-shift for this item.
+            h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,
+              marginBottom:10}},
+              h("div",null,
+                h("div",{style:{fontSize:11,fontWeight:700,color:"#BF360C",
+                  marginBottom:4,letterSpacing:1}},"AUTO-SHIFT TO FRANCHISEE @₱"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),
+                  value: item.franchiseeThresholdAmt||"",
+                  onChange:e=>setField("franchiseeThresholdAmt",
+                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
+                  placeholder:"auto off",
+                  title:"Chowtime Main POS only — auto-switch the WHOLE order "
+                    +"to Franchisee price once any size of this item reaches "
+                    +"this ₱ amount in the cart. Leave blank to disable.",
+                  style:{width:"100%",padding:"9px",border:"1px dashed #FFCC80",
+                    borderRadius:7,fontSize:13,outline:"none",boxSizing:"border-box",
+                    color:"#BF360C"}})
+              ),
+              h("div",null,
+                h("div",{style:{fontSize:11,fontWeight:700,color:"#6A1B9A",
+                  marginBottom:4,letterSpacing:1}},"AUTO-SHIFT TO WHOLESALE @₱"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),
+                  value: item.wholesaleThresholdAmt||"",
+                  onChange:e=>setField("wholesaleThresholdAmt",
+                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
+                  placeholder:"auto off",
+                  title:"Chowtime Main POS only — auto-switch the WHOLE order "
+                    +"to Wholesale price once any size of this item reaches "
+                    +"this ₱ amount in the cart. Leave blank to disable.",
+                  style:{width:"100%",padding:"9px",border:"1px dashed #E1BEE7",
+                    borderRadius:7,fontSize:13,outline:"none",boxSizing:"border-box",
+                    color:"#6A1B9A"}})
+              )
+            ),
+
             // Base price (Retail) — now comes after Franchisee/Wholesale, see note above
             h("div",{style:{marginBottom:10}},
               h("div",{style:{fontSize:12,fontWeight:700,color:C.muted,marginBottom:4,letterSpacing:1}},
@@ -6139,25 +6180,10 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                 );
                 return mkFill("f","franchiseePriceAdd","#FFF3E0","#BF360C","FRANCHISEE");
               })(),
-              // Auto-shift threshold (Chowtime Main POS only, 2026-12-20):
-              // once this size's retail-equivalent total in the current cart
-              // reaches this ₱ amount, the whole order auto-switches to
-              // Franchisee price — see the PRICE TYPE logic in the checkout
-              // screen. Blank/0 = no auto-shift for this size.
-              h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
-                title:"Chowtime Main POS only — auto-switch the WHOLE order to "
-                  +"Franchisee price once this size's retail-equivalent total "
-                  +"in the cart reaches this amount. Leave blank to disable."},
-                h("span",{style:{fontSize:10,color:"#BF360C"}},"@₱"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),
-                  value:v.franchiseeThresholdAmt||"",
-                  onChange:e=>setVariant(v.id,"franchiseeThresholdAmt",
-                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
-                  placeholder:"auto off",
-                  style:{width:52,padding:"6px 3px",border:"1px dashed #FFCC80",
-                    borderRadius:5,fontSize:10,outline:"none",textAlign:"center",
-                    color:"#BF360C"}})
-              ),
+              // Auto-shift threshold moved to one item-level box in Basic
+              // Info (2026-12-20, at Norman's request) — same ₱ amount now
+              // covers every size of this item, so it no longer lives here
+              // per-variant. See getLineThresholds in App().
               h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
                 title:"Wholesale price for this size — leave blank to use "
                   +"the item's Wholesale Price fallback above"},
@@ -6197,22 +6223,8 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                 );
                 return mkFill("w","wholesalePriceAdd","#F3E5F5","#6A1B9A","WHOLESALE");
               })(),
-              // Same auto-shift idea as the Franchisee threshold above, one
-              // tier higher — wholesale wins if a line's amount clears both.
-              h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
-                title:"Chowtime Main POS only — auto-switch the WHOLE order to "
-                  +"Wholesale price once this size's retail-equivalent total "
-                  +"in the cart reaches this amount. Leave blank to disable."},
-                h("span",{style:{fontSize:10,color:"#6A1B9A"}},"@₱"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),
-                  value:v.wholesaleThresholdAmt||"",
-                  onChange:e=>setVariant(v.id,"wholesaleThresholdAmt",
-                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
-                  placeholder:"auto off",
-                  style:{width:52,padding:"6px 3px",border:"1px dashed #E1BEE7",
-                    borderRadius:5,fontSize:10,outline:"none",textAlign:"center",
-                    color:"#6A1B9A"}})
-              ),
+              // Same move as the Franchisee threshold above — now one
+              // item-level box in Basic Info instead of per-variant here.
               h("div",{style:{display:"flex",alignItems:"center",gap:4,flexShrink:0}},
                 h("span",{style:{fontSize:13,color:C.muted}},"₱+"),
                 h("input",{type:"number",onFocus:e=>e.target.select(),value:v.priceAdd||"",onChange:e=>setVariant(v.id,"priceAdd",parseFloat(e.target.value)||0),
@@ -17106,18 +17118,21 @@ function App(){
     return base||v.priceAdd|| item.unitPrice|| item.basePrice||0;
   };
   // Auto-shift Price Type by cart value — Chowtime Main POS only, added
-  // 2026-12-20 at Norman's request. Each size/variant can carry its own
-  // Franchisee/Wholesale ₱ threshold (set in Menu — franchiseeThresholdAmt /
-  // wholesaleThresholdAmt). Whenever ANY line's RETAIL-equivalent amount
-  // (qty × that size's retail price — always measured at retail, regardless
-  // of the Price Type currently selected, so thresholds don't chase their
-  // own tail once a line has already shifted) reaches a size's Wholesale
-  // threshold, the WHOLE order (every line, same as clicking the Wholesale
-  // button above) switches to Wholesale; short of that but past a
-  // Franchisee threshold, the whole order switches to Franchisee; otherwise
-  // Retail. This does not touch branch POs/stock transfers — those are a
-  // separate system this never runs for (gated on ct-main below). It is
-  // intentionally live: lower the qty back down and it reverts, same render.
+  // 2026-12-20 at Norman's request. Each ITEM carries one Franchisee ₱
+  // threshold and one Wholesale ₱ threshold (set once in Menu's Basic Info
+  // — franchiseeThresholdAmt/wholesaleThresholdAmt — covering every size of
+  // that item; simplified 2026-12-20 from a separate box per size, since
+  // the requirement amount is the same across sizes in practice). Whenever
+  // ANY line's RETAIL-equivalent amount (qty × that size's retail price —
+  // always measured at retail, regardless of the Price Type currently
+  // selected, so thresholds don't chase their own tail once a line has
+  // already shifted) reaches its item's Wholesale threshold, the WHOLE
+  // order (every line, same as clicking the Wholesale button above)
+  // switches to Wholesale; short of that but past a Franchisee threshold,
+  // the whole order switches to Franchisee; otherwise Retail. This does not
+  // touch branch POs/stock transfers — those are a separate system this
+  // never runs for (gated on ct-main below). It is intentionally live:
+  // lower the qty back down and it reverts, same render.
   const getRetailAmt=( item)=>{
     const src=(menuWithOverrides||[]).find(m=>m.id=== item.id);
     if(!src) return ( item.unitPrice|| item.basePrice||0)*( item.qty||1);
@@ -17130,11 +17145,9 @@ function App(){
   };
   const getLineThresholds=( item)=>{
     const src=(menuWithOverrides||[]).find(m=>m.id=== item.id);
-    const variants=(src&&src.variants)||[];
-    const v=variants.find(vv=>vv.id=== item.variantId)||variants.find(vv=>vv.label=== item.variant);
     return {
-      franchisee:Number(v&&v.franchiseeThresholdAmt)||0,
-      wholesale:Number(v&&v.wholesaleThresholdAmt)||0
+      franchisee:Number(src&&src.franchiseeThresholdAmt)||0,
+      wholesale:Number(src&&src.wholesaleThresholdAmt)||0
     };
   };
   const autoPriceType=(()=>{
