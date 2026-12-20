@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261220-113500 -->
+<!-- BUILD:20261220-121200 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -5761,7 +5761,37 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
     // Variant helpers
     const addVariant  = ()=>setEditItem(p=>({...p,variants:[...p.variants,{id:"v"+Date.now(),label:"",priceAdd:0}]}));
     const rmVariant   = (id)=>setEditItem(p=>({...p,variants:p.variants.filter(v=>v.id!==id)}));
-    const setVariant  = (id,k,v)=>setEditItem(p=>({...p,variants:p.variants.map(vv=>vv.id===id?{...vv,[k]:v}:vv)}));
+    // Item-level margin % → every size's own price, live (2026-12-20, at
+    // Norman's request): costs differ per size but the % is the same
+    // chainwide, so one box per tier (Franchisee/Wholesale/Retail) recomputes
+    // every size's price from that size's own cost the moment the % or that
+    // size's cost changes — no Fill button to press per size anymore. A size's
+    // price hand-edited afterwards is overwritten the next time the % or that
+    // size's cost changes again; Norman accepted that tradeoff explicitly.
+    const applyMargins = (p)=>{
+      const fp=Number(p.franchiseeMarginPct), wp=Number(p.wholesaleMarginPct),
+            rp=Number(p.retailMarginPct);
+      const fOk=p.franchiseeMarginPct!=null&&fp>=0&&fp<100;
+      const wOk=p.wholesaleMarginPct!=null&&wp>=0&&wp<100;
+      const rOk=p.retailMarginPct!=null&&rp>=0&&rp<100;
+      if(!fOk&&!wOk&&!rOk) return p;
+      return {...p,variants:(p.variants||[]).map(v=>{
+        const cost=Number(v.cost)||0;
+        if(!(cost>0)) return v;
+        const nv={...v};
+        // MARGIN (on the selling price), not markup on cost: Price = Cost ÷ (1 − margin%).
+        if(fOk) nv.franchiseePriceAdd=Math.round(cost/(1-fp/100)*100)/100;
+        if(wOk) nv.wholesalePriceAdd=Math.round(cost/(1-wp/100)*100)/100;
+        if(rOk) nv.priceAdd=Math.round(cost/(1-rp/100)*100)/100;
+        return nv;
+      })};
+    };
+    const setMarginPct = (field,val)=>setEditItem(p=>
+      applyMargins({...p,[field]:val===""?null:(parseFloat(val)||0)}));
+    const setVariant  = (id,k,v)=>setEditItem(p=>{
+      const next={...p,variants:p.variants.map(vv=>vv.id===id?{...vv,[k]:v}:vv)};
+      return k==="cost"?applyMargins(next):next;
+    });
 
     // Option group helpers
     const addOptionGroup = ()=>setEditItem(p=>({...p,options:[...p.options,{id:"o"+Date.now(),label:"",required:false,multi:false,choices:[{id:"c"+Date.now(),label:"",priceAdd:0}]}]}));
@@ -5903,6 +5933,63 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
               +"per size too — the F/W boxes beside each size below. What "
               +"you enter here is only used as a fallback for a size left "
               +"blank."),
+
+            // Margin % — ONE set of 3 boxes (Franchisee/Wholesale/Retail)
+            // for the whole item, applied LIVE to every size's own cost
+            // (2026-12-20, at Norman's request): costs differ per size but
+            // the % is the same chainwide, so typing it once here recomputes
+            // every size's price the instant the % or that size's cost
+            // changes — no per-size Fill button anymore. See applyMargins()
+            // above. Hand-editing one size's price afterwards is fine until
+            // the % or that size's cost changes again, at which point it
+            // recomputes and the hand edit is gone — Norman chose this
+            // tradeoff explicitly.
+            item.variants.length>1&&h("div",{style:{marginBottom:10}},
+              h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,
+                marginBottom:4,letterSpacing:1}},
+                "MARGIN % — LIVE, APPLIES TO EVERY SIZE'S OWN COST"),
+              h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}},
+                h("div",null,
+                  h("div",{style:{fontSize:10,fontWeight:700,color:"#BF360C",
+                    marginBottom:3}},"FRANCHISEE %"),
+                  h("input",{type:"number",onFocus:e=>e.target.select(),
+                    value: item.franchiseeMarginPct??"",
+                    onChange:e=>setMarginPct("franchiseeMarginPct",e.target.value),
+                    placeholder:"%",
+                    title:"Recomputes every size's Franchisee price from that "
+                      +"size's own cost. Leave blank to leave prices as typed.",
+                    style:{width:"100%",padding:"7px",border:"1px solid #FFE0B2",
+                      borderRadius:6,fontSize:13,outline:"none",boxSizing:"border-box",
+                      textAlign:"center",color:"#BF360C"}})
+                ),
+                h("div",null,
+                  h("div",{style:{fontSize:10,fontWeight:700,color:"#6A1B9A",
+                    marginBottom:3}},"WHOLESALE %"),
+                  h("input",{type:"number",onFocus:e=>e.target.select(),
+                    value: item.wholesaleMarginPct??"",
+                    onChange:e=>setMarginPct("wholesaleMarginPct",e.target.value),
+                    placeholder:"%",
+                    title:"Recomputes every size's Wholesale price from that "
+                      +"size's own cost. Leave blank to leave prices as typed.",
+                    style:{width:"100%",padding:"7px",border:"1px solid #E1BEE7",
+                      borderRadius:6,fontSize:13,outline:"none",boxSizing:"border-box",
+                      textAlign:"center",color:"#6A1B9A"}})
+                ),
+                h("div",null,
+                  h("div",{style:{fontSize:10,fontWeight:700,color:C.muted,
+                    marginBottom:3}},"RETAIL %"),
+                  h("input",{type:"number",onFocus:e=>e.target.select(),
+                    value: item.retailMarginPct??"",
+                    onChange:e=>setMarginPct("retailMarginPct",e.target.value),
+                    placeholder:"%",
+                    title:"Recomputes every size's Retail price from that "
+                      +"size's own cost. Leave blank to leave prices as typed.",
+                    style:{width:"100%",padding:"7px",border:"1px solid "+C.border,
+                      borderRadius:6,fontSize:13,outline:"none",boxSizing:"border-box",
+                      textAlign:"center"}})
+                )
+              )
+            ),
 
             // Auto-shift thresholds — ONE pair of ₱ boxes for the whole
             // item, covering every size/variant (2026-12-20, at Norman's
@@ -6151,35 +6238,9 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     borderRadius:6,fontSize:13,outline:"none",textAlign:"center",
                     color:"#BF360C"}})
               ),
-              // Each price type gets its OWN % box — retail, franchisee and
-              // wholesale markups are normally different numbers, so one
-              // shared box forced the same % on all three.
-              (function(){
-                const mkFill=(key,field,bg,fg,ttl)=>Number(v.cost)>0&&h("div",{
-                  style:{display:"flex",alignItems:"center",gap:2,flexShrink:0}},
-                  h("input",{type:"number",onFocus:e=>e.target.select(),
-                    value:markupPct[v.id+"_"+key]??"",
-                    onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
-                    placeholder:"%",
-                    title:ttl+" margin % — you decide",
-                    style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
-                      borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
-                  h("button",{
-                    onClick:()=>{
-                      const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0&&pct<100)){alert("Enter the margin % (0-99) in the box before Fill.");return;}
-                      // MARGIN (on the selling price), not markup on cost:
-                      // Price = Cost ÷ (1 − margin%).
-                      setVariant(v.id,field,
-                        Math.round((Number(v.cost)||0)/(1-pct/100)*100)/100);
-                    },
-                    title:"Fill the "+ttl+" price from cost + the margin % beside it",
-                    style:{padding:"6px 5px",background:bg,border:"none",
-                      borderRadius:5,color:fg,fontWeight:700,fontSize:10,
-                      cursor:"pointer"}},"Fill")
-                );
-                return mkFill("f","franchiseePriceAdd","#FFF3E0","#BF360C","FRANCHISEE");
-              })(),
+              // Per-size %+Fill removed 2026-12-20 (Norman's request) — the
+              // margin % is now ONE item-level box in Basic Info, applied
+              // live to every size's own cost. See applyMargins() above.
               // Auto-shift threshold moved to one item-level box in Basic
               // Info (2026-12-20, at Norman's request) — same ₱ amount now
               // covers every size of this item, so it no longer lives here
@@ -6197,32 +6258,6 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     borderRadius:6,fontSize:13,outline:"none",textAlign:"center",
                     color:"#6A1B9A"}})
               ),
-              (function(){
-                const mkFill=(key,field,bg,fg,ttl)=>Number(v.cost)>0&&h("div",{
-                  style:{display:"flex",alignItems:"center",gap:2,flexShrink:0}},
-                  h("input",{type:"number",onFocus:e=>e.target.select(),
-                    value:markupPct[v.id+"_"+key]??"",
-                    onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
-                    placeholder:"%",
-                    title:ttl+" margin % — you decide",
-                    style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
-                      borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
-                  h("button",{
-                    onClick:()=>{
-                      const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0&&pct<100)){alert("Enter the margin % (0-99) in the box before Fill.");return;}
-                      // MARGIN (on the selling price), not markup on cost:
-                      // Price = Cost ÷ (1 − margin%).
-                      setVariant(v.id,field,
-                        Math.round((Number(v.cost)||0)/(1-pct/100)*100)/100);
-                    },
-                    title:"Fill the "+ttl+" price from cost + the margin % beside it",
-                    style:{padding:"6px 5px",background:bg,border:"none",
-                      borderRadius:5,color:fg,fontWeight:700,fontSize:10,
-                      cursor:"pointer"}},"Fill")
-                );
-                return mkFill("w","wholesalePriceAdd","#F3E5F5","#6A1B9A","WHOLESALE");
-              })(),
               // Same move as the Franchisee threshold above — now one
               // item-level box in Basic Info instead of per-variant here.
               h("div",{style:{display:"flex",alignItems:"center",gap:4,flexShrink:0}},
@@ -6232,32 +6267,8 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                   title:"Selling price for this size",
                   style:{width:65,padding:"7px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,outline:"none",textAlign:"center"}})
               ),
-              (function(){
-                const mkFill=(key,field,bg,fg,ttl)=>Number(v.cost)>0&&h("div",{
-                  style:{display:"flex",alignItems:"center",gap:2,flexShrink:0}},
-                  h("input",{type:"number",onFocus:e=>e.target.select(),
-                    value:markupPct[v.id+"_"+key]??"",
-                    onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
-                    placeholder:"%",
-                    title:ttl+" margin % — you decide",
-                    style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
-                      borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
-                  h("button",{
-                    onClick:()=>{
-                      const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0&&pct<100)){alert("Enter the margin % (0-99) in the box before Fill.");return;}
-                      // MARGIN (on the selling price), not markup on cost:
-                      // Price = Cost ÷ (1 − margin%).
-                      setVariant(v.id,field,
-                        Math.round((Number(v.cost)||0)/(1-pct/100)*100)/100);
-                    },
-                    title:"Fill the "+ttl+" price from cost + the margin % beside it",
-                    style:{padding:"6px 5px",background:bg,border:"none",
-                      borderRadius:5,color:fg,fontWeight:700,fontSize:10,
-                      cursor:"pointer"}},"Fill")
-                );
-                return mkFill("r","priceAdd","#ECEFF1",C.muted,"RETAIL");
-              })(),
+              // Per-size %+Fill for Wholesale/Retail removed too — see note
+              // above the Franchisee one; applyMargins() covers all three.
               h("input",{value:v.tag||"",onChange:e=>setVariant(v.id,"tag",e.target.value),
                 placeholder:"Label (opt)",
                 style:{width:70,padding:"7px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,outline:"none"}}),
@@ -17152,12 +17163,18 @@ function App(){
   };
   const autoPriceType=(()=>{
     if(branchId!=="ct-main") return null; // feature off everywhere else
+    // Franchisee is the DEEPEST discount (lowest margin %), reserved for
+    // the biggest qualifying orders — so once any line clears its
+    // Franchisee threshold the whole order locks to Franchisee and nothing
+    // downgrades it back to Wholesale. Fixed 2026-12-20: this used to check
+    // Wholesale first and break, so a big order that cleared BOTH
+    // thresholds got stuck on Wholesale instead of upgrading to Franchisee.
     let tier="retail";
     for(const it of cart){
       const amt=getRetailAmt(it);
       const th=getLineThresholds(it);
-      if(th.wholesale>0&&amt>=th.wholesale){ tier="wholesale"; break; }
-      if(th.franchisee>0&&amt>=th.franchisee&&tier==="retail") tier="franchisee";
+      if(th.franchisee>0&&amt>=th.franchisee){ tier="franchisee"; break; }
+      if(th.wholesale>0&&amt>=th.wholesale&&tier==="retail") tier="wholesale";
     }
     return tier;
   })();
