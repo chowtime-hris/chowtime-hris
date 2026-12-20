@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261219-225500 -->
+<!-- BUILD:20261220-111800 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -5875,7 +5875,36 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                 style:{width:"100%",padding:"9px",border:`1px solid ${ item.name?C.border:C.danger}`,borderRadius:7,fontSize:13,fontWeight:700,outline:"none",boxSizing:"border-box"}})
             ),
 
-            // Base price
+            // Franchisee + Wholesale prices — moved ahead of Retail at
+            // Norman's request (2026-12-20): franchise/wholesale deals get
+            // quoted first in practice, so the form now asks in that order
+            // (Franchisee, Wholesale, then Retail) instead of Retail first.
+            h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}},
+              h("div",null,
+                h("div",{style:{fontSize:12,fontWeight:700,color:"#BF360C",marginBottom:4,letterSpacing:1}},"FRANCHISEE PRICE (₱)"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),value: item.franchiseePrice||"",
+                  onChange:e=>setField("franchiseePrice",parseFloat(e.target.value)||0),
+                  placeholder:"Optional",
+                  style:{width:"100%",padding:"9px",border:"1px solid #FFE0B2",borderRadius:7,
+                    fontSize:14,fontWeight:700,outline:"none",boxSizing:"border-box",color:"#BF360C"}})
+              ),
+              h("div",null,
+                h("div",{style:{fontSize:12,fontWeight:700,color:"#6A1B9A",marginBottom:4,letterSpacing:1}},"WHOLESALE PRICE (₱)"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),value: item.wholesalePrice||"",
+                  onChange:e=>setField("wholesalePrice",parseFloat(e.target.value)||0),
+                  placeholder:"Optional",
+                  style:{width:"100%",padding:"9px",border:"1px solid #E1BEE7",borderRadius:7,
+                    fontSize:14,fontWeight:700,outline:"none",boxSizing:"border-box",color:"#6A1B9A"}})
+              )
+            ),
+            item.variants.length>1&&h("div",{style:{fontSize:11,color:C.muted,
+              marginTop:-6,marginBottom:10,lineHeight:1.5}},
+              "This item is priced by size, so set Franchisee/Wholesale ₱ "
+              +"per size too — the F/W boxes beside each size below. What "
+              +"you enter here is only used as a fallback for a size left "
+              +"blank."),
+
+            // Base price (Retail) — now comes after Franchisee/Wholesale, see note above
             h("div",{style:{marginBottom:10}},
               h("div",{style:{fontSize:12,fontWeight:700,color:C.muted,marginBottom:4,letterSpacing:1}},
                 sizesPriced?"RETAIL PRICE (₱) — not used, sizes carry it"
@@ -5957,32 +5986,6 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                   "Margin ₱"+peso(m)+"  ·  "+((m/p)*100).toFixed(1)+"%");
               })()
             ),
-
-            // Franchisee + Wholesale prices
-            h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}},
-              h("div",null,
-                h("div",{style:{fontSize:12,fontWeight:700,color:"#BF360C",marginBottom:4,letterSpacing:1}},"FRANCHISEE PRICE (₱)"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),value: item.franchiseePrice||"",
-                  onChange:e=>setField("franchiseePrice",parseFloat(e.target.value)||0),
-                  placeholder:"Optional",
-                  style:{width:"100%",padding:"9px",border:"1px solid #FFE0B2",borderRadius:7,
-                    fontSize:14,fontWeight:700,outline:"none",boxSizing:"border-box",color:"#BF360C"}})
-              ),
-              h("div",null,
-                h("div",{style:{fontSize:12,fontWeight:700,color:"#6A1B9A",marginBottom:4,letterSpacing:1}},"WHOLESALE PRICE (₱)"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),value: item.wholesalePrice||"",
-                  onChange:e=>setField("wholesalePrice",parseFloat(e.target.value)||0),
-                  placeholder:"Optional",
-                  style:{width:"100%",padding:"9px",border:"1px solid #E1BEE7",borderRadius:7,
-                    fontSize:14,fontWeight:700,outline:"none",boxSizing:"border-box",color:"#6A1B9A"}})
-              )
-            ),
-            item.variants.length>1&&h("div",{style:{fontSize:11,color:C.muted,
-              marginTop:-6,marginBottom:10,lineHeight:1.5}},
-              "This item is priced by size, so set Franchisee/Wholesale ₱ "
-              +"per size too — the F/W boxes beside each size below. What "
-              +"you enter here is only used as a fallback for a size left "
-              +"blank."),
 
             // Category
             h("div",{style:{marginBottom:10}},
@@ -6067,13 +6070,9 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
               h("input",{value:v.label,onChange:e=>setVariant(v.id,"label",e.target.value),
                 placeholder:"Size name (e.g. Solo, +Drink)",
                 style:{flex:2,padding:"7px 9px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,outline:"none"}}),
-              h("div",{style:{display:"flex",alignItems:"center",gap:4,flexShrink:0}},
-                h("span",{style:{fontSize:13,color:C.muted}},"₱+"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),value:v.priceAdd||"",onChange:e=>setVariant(v.id,"priceAdd",parseFloat(e.target.value)||0),
-                  placeholder:"0",
-                  title:"Selling price for this size",
-                  style:{width:65,padding:"7px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,outline:"none",textAlign:"center"}})
-              ),
+              // Field order below: cost, then Franchisee, Wholesale, Retail
+              // price (in that order) — reordered 2026-12-20 at Norman's
+              // request so franchisee/wholesale are quoted before retail.
               h("div",{style:{display:"flex",alignItems:"center",gap:4,flexShrink:0}},
                 h("span",{style:{fontSize:12,color:C.muted}},"cost"),
                 h("input",{type:"number",step:"0.01",
@@ -6097,6 +6096,19 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                     minWidth:44,color:m2>0?C.success:C.danger}},
                     ((m2/p)*100).toFixed(0)+"%");
                 })()
+              ),
+              h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
+                title:"Franchisee price for this size — leave blank to use "
+                  +"the item's Franchisee Price fallback above"},
+                h("span",{style:{fontSize:11,color:"#BF360C",fontWeight:700}},"F₱"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),
+                  value:v.franchiseePriceAdd||"",
+                  onChange:e=>setVariant(v.id,"franchiseePriceAdd",
+                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
+                  placeholder:"—",
+                  style:{width:50,padding:"7px",border:"1px solid #FFE0B2",
+                    borderRadius:6,fontSize:13,outline:"none",textAlign:"center",
+                    color:"#BF360C"}})
               ),
               // Each price type gets its OWN % box — retail, franchisee and
               // wholesale markups are normally different numbers, so one
@@ -6125,47 +6137,27 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                       borderRadius:5,color:fg,fontWeight:700,fontSize:10,
                       cursor:"pointer"}},"Fill")
                 );
-                return mkFill("r","priceAdd","#ECEFF1",C.muted,"RETAIL");
-              })(),
-              h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
-                title:"Franchisee price for this size — leave blank to use "
-                  +"the item's Franchisee Price fallback above"},
-                h("span",{style:{fontSize:11,color:"#BF360C",fontWeight:700}},"F₱"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),
-                  value:v.franchiseePriceAdd||"",
-                  onChange:e=>setVariant(v.id,"franchiseePriceAdd",
-                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
-                  placeholder:"—",
-                  style:{width:50,padding:"7px",border:"1px solid #FFE0B2",
-                    borderRadius:6,fontSize:13,outline:"none",textAlign:"center",
-                    color:"#BF360C"}})
-              ),
-              (function(){
-                const mkFill=(key,field,bg,fg,ttl)=>Number(v.cost)>0&&h("div",{
-                  style:{display:"flex",alignItems:"center",gap:2,flexShrink:0}},
-                  h("input",{type:"number",onFocus:e=>e.target.select(),
-                    value:markupPct[v.id+"_"+key]??"",
-                    onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
-                    placeholder:"%",
-                    title:ttl+" margin % — you decide",
-                    style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
-                      borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
-                  h("button",{
-                    onClick:()=>{
-                      const pct=parseFloat(markupPct[v.id+"_"+key]);
-                      if(!(pct>=0&&pct<100)){alert("Enter the margin % (0-99) in the box before Fill.");return;}
-                      // MARGIN (on the selling price), not markup on cost:
-                      // Price = Cost ÷ (1 − margin%).
-                      setVariant(v.id,field,
-                        Math.round((Number(v.cost)||0)/(1-pct/100)*100)/100);
-                    },
-                    title:"Fill the "+ttl+" price from cost + the margin % beside it",
-                    style:{padding:"6px 5px",background:bg,border:"none",
-                      borderRadius:5,color:fg,fontWeight:700,fontSize:10,
-                      cursor:"pointer"}},"Fill")
-                );
                 return mkFill("f","franchiseePriceAdd","#FFF3E0","#BF360C","FRANCHISEE");
               })(),
+              // Auto-shift threshold (Chowtime Main POS only, 2026-12-20):
+              // once this size's retail-equivalent total in the current cart
+              // reaches this ₱ amount, the whole order auto-switches to
+              // Franchisee price — see the PRICE TYPE logic in the checkout
+              // screen. Blank/0 = no auto-shift for this size.
+              h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
+                title:"Chowtime Main POS only — auto-switch the WHOLE order to "
+                  +"Franchisee price once this size's retail-equivalent total "
+                  +"in the cart reaches this amount. Leave blank to disable."},
+                h("span",{style:{fontSize:10,color:"#BF360C"}},"@₱"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),
+                  value:v.franchiseeThresholdAmt||"",
+                  onChange:e=>setVariant(v.id,"franchiseeThresholdAmt",
+                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
+                  placeholder:"auto off",
+                  style:{width:52,padding:"6px 3px",border:"1px dashed #FFCC80",
+                    borderRadius:5,fontSize:10,outline:"none",textAlign:"center",
+                    color:"#BF360C"}})
+              ),
               h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
                 title:"Wholesale price for this size — leave blank to use "
                   +"the item's Wholesale Price fallback above"},
@@ -6204,6 +6196,55 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
                       cursor:"pointer"}},"Fill")
                 );
                 return mkFill("w","wholesalePriceAdd","#F3E5F5","#6A1B9A","WHOLESALE");
+              })(),
+              // Same auto-shift idea as the Franchisee threshold above, one
+              // tier higher — wholesale wins if a line's amount clears both.
+              h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
+                title:"Chowtime Main POS only — auto-switch the WHOLE order to "
+                  +"Wholesale price once this size's retail-equivalent total "
+                  +"in the cart reaches this amount. Leave blank to disable."},
+                h("span",{style:{fontSize:10,color:"#6A1B9A"}},"@₱"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),
+                  value:v.wholesaleThresholdAmt||"",
+                  onChange:e=>setVariant(v.id,"wholesaleThresholdAmt",
+                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
+                  placeholder:"auto off",
+                  style:{width:52,padding:"6px 3px",border:"1px dashed #E1BEE7",
+                    borderRadius:5,fontSize:10,outline:"none",textAlign:"center",
+                    color:"#6A1B9A"}})
+              ),
+              h("div",{style:{display:"flex",alignItems:"center",gap:4,flexShrink:0}},
+                h("span",{style:{fontSize:13,color:C.muted}},"₱+"),
+                h("input",{type:"number",onFocus:e=>e.target.select(),value:v.priceAdd||"",onChange:e=>setVariant(v.id,"priceAdd",parseFloat(e.target.value)||0),
+                  placeholder:"0",
+                  title:"Selling price for this size",
+                  style:{width:65,padding:"7px",border:"1px solid "+C.border,borderRadius:6,fontSize:13,outline:"none",textAlign:"center"}})
+              ),
+              (function(){
+                const mkFill=(key,field,bg,fg,ttl)=>Number(v.cost)>0&&h("div",{
+                  style:{display:"flex",alignItems:"center",gap:2,flexShrink:0}},
+                  h("input",{type:"number",onFocus:e=>e.target.select(),
+                    value:markupPct[v.id+"_"+key]??"",
+                    onChange:e=>setMarkupPct(p=>({...p,[v.id+"_"+key]:e.target.value})),
+                    placeholder:"%",
+                    title:ttl+" margin % — you decide",
+                    style:{width:30,padding:"6px 2px",border:"1px solid "+C.border,
+                      borderRadius:5,fontSize:10,textAlign:"center",outline:"none"}}),
+                  h("button",{
+                    onClick:()=>{
+                      const pct=parseFloat(markupPct[v.id+"_"+key]);
+                      if(!(pct>=0&&pct<100)){alert("Enter the margin % (0-99) in the box before Fill.");return;}
+                      // MARGIN (on the selling price), not markup on cost:
+                      // Price = Cost ÷ (1 − margin%).
+                      setVariant(v.id,field,
+                        Math.round((Number(v.cost)||0)/(1-pct/100)*100)/100);
+                    },
+                    title:"Fill the "+ttl+" price from cost + the margin % beside it",
+                    style:{padding:"6px 5px",background:bg,border:"none",
+                      borderRadius:5,color:fg,fontWeight:700,fontSize:10,
+                      cursor:"pointer"}},"Fill")
+                );
+                return mkFill("r","priceAdd","#ECEFF1",C.muted,"RETAIL");
               })(),
               h("input",{value:v.tag||"",onChange:e=>setVariant(v.id,"tag",e.target.value),
                 placeholder:"Label (opt)",
@@ -15848,6 +15889,14 @@ function App(){
   // showing a week's worth of orders as if it were the whole month. A direct
   // query for exactly the chosen range, same shape as plWide, fixes that.
   const [dashWide,setDashWide]=useState(null);   // {key,loading,orders,err}
+  // Same problem again, on the Branches overview page (2026-12-20): its
+  // DATE filter (brFrom/brTo) was reading the same rolling-window orders
+  // array too, so a custom range reaching further back than the live
+  // 7-day window silently undercounted — confirmed on CT-WMBL for
+  // 2026-12-01→12-20, which read ₱75,697 / 504 orders here against the
+  // Dashboard's direct query for the identical range showing ₱193,106.50 /
+  // 1,237 orders for the same branch and dates. Same fix, same shape.
+  const [brWide,setBrWide]=useState(null);   // {key,loading,orders,err}
   // "Same window, last 5 months" comparison on Branch Performance — shifts
   // the picked range back 1-5 months and re-queries, rather than deriving
   // from whatever's already loaded for the currently selected range.
@@ -17056,6 +17105,52 @@ function App(){
     const base=getBase();
     return base||v.priceAdd|| item.unitPrice|| item.basePrice||0;
   };
+  // Auto-shift Price Type by cart value — Chowtime Main POS only, added
+  // 2026-12-20 at Norman's request. Each size/variant can carry its own
+  // Franchisee/Wholesale ₱ threshold (set in Menu — franchiseeThresholdAmt /
+  // wholesaleThresholdAmt). Whenever ANY line's RETAIL-equivalent amount
+  // (qty × that size's retail price — always measured at retail, regardless
+  // of the Price Type currently selected, so thresholds don't chase their
+  // own tail once a line has already shifted) reaches a size's Wholesale
+  // threshold, the WHOLE order (every line, same as clicking the Wholesale
+  // button above) switches to Wholesale; short of that but past a
+  // Franchisee threshold, the whole order switches to Franchisee; otherwise
+  // Retail. This does not touch branch POs/stock transfers — those are a
+  // separate system this never runs for (gated on ct-main below). It is
+  // intentionally live: lower the qty back down and it reverts, same render.
+  const getRetailAmt=( item)=>{
+    const src=(menuWithOverrides||[]).find(m=>m.id=== item.id);
+    if(!src) return ( item.unitPrice|| item.basePrice||0)*( item.qty||1);
+    const variants=src.variants||[];
+    const variantIsTotal=variants.length>1&&variants.every(v=>v.priceAdd>0||(v.label||"").toLowerCase()==="base"||v.priceAdd===0);
+    if(!variantIsTotal) return (src.basePrice||0)*( item.qty||1);
+    const v=variants.find(vv=>vv.id=== item.variantId)||variants.find(vv=>vv.label=== item.variant);
+    const unit=v?(v.priceAdd||0):( item.unitPrice|| item.basePrice||0);
+    return unit*( item.qty||1);
+  };
+  const getLineThresholds=( item)=>{
+    const src=(menuWithOverrides||[]).find(m=>m.id=== item.id);
+    const variants=(src&&src.variants)||[];
+    const v=variants.find(vv=>vv.id=== item.variantId)||variants.find(vv=>vv.label=== item.variant);
+    return {
+      franchisee:Number(v&&v.franchiseeThresholdAmt)||0,
+      wholesale:Number(v&&v.wholesaleThresholdAmt)||0
+    };
+  };
+  const autoPriceType=(()=>{
+    if(branchId!=="ct-main") return null; // feature off everywhere else
+    let tier="retail";
+    for(const it of cart){
+      const amt=getRetailAmt(it);
+      const th=getLineThresholds(it);
+      if(th.wholesale>0&&amt>=th.wholesale){ tier="wholesale"; break; }
+      if(th.franchisee>0&&amt>=th.franchisee&&tier==="retail") tier="franchisee";
+    }
+    return tier;
+  })();
+  useEffect(()=>{
+    if(autoPriceType&&autoPriceType!==priceType) setPriceType(autoPriceType);
+  },[autoPriceType]);
   const priceMultiplier=1; // kept for compatibility
   // one place for a line's money value (incl. premium-pick upcharges)
   const lineAmt=(i)=>getPriceByType(i)*(i.qty||1)
@@ -17926,6 +18021,34 @@ function App(){
     return ()=>{dead=true;};
   },[user,page,dashRange,dashFrom,dashTo]);
 
+  // ── BRANCHES OVERVIEW: PERIOD FETCH ───────────────────────
+  // Same fix as Dashboard/P&L above, for the Branches page's own DATE
+  // filter. "All loaded" (brFrom/brTo both empty) deliberately skips this —
+  // that preset means exactly what it says, whatever's already live — but
+  // a real range query is authoritative instead of reading whatever the
+  // rolling 7-day orders window happened to still have.
+  useEffect(()=>{
+    if(!user)return;
+    if(page!=="branches"){ return; }
+    if(!brFrom||!brTo){ setBrWide(null); return; }
+    const key=brFrom+".."+brTo;
+    let dead=false;
+    setBrWide({key:key,loading:true});
+    (async()=>{
+      try{
+        const snap=await getDocs(query(collection(db,"orders"),
+          where("date",">=",brFrom),where("date","<=",brTo)));
+        if(dead)return;
+        setBrWide({key:key,loading:false,
+          orders:snap.docs.map(d=>({...d.data(),_docId:d.id}))});
+      }catch(e){
+        if(dead)return;
+        setBrWide({key:key,loading:false,err:String((e&&e.message)||e)});
+      }
+    })();
+    return ()=>{dead=true;};
+  },[user,page,brFrom,brTo]);
+
   // "Same window, last 5 months" — shifts BOTH ends of whatever's picked
   // above back by 1..5 months (addMonths clamps a day that doesn't exist
   // in a shorter month). A single day shifts to 5 single days; a month
@@ -18518,6 +18641,10 @@ function App(){
           overflow:"hidden",maxHeight:user?.role==="owner"?"100px":"0px",
           transition:"max-height .2s"}},
           h("div",{style:{fontSize:14,fontWeight:800,color:C.muted,letterSpacing:1,marginBottom:6}},"PRICE TYPE"),
+          branchId==="ct-main"&&h("div",{style:{fontSize:12,color:C.muted,marginTop:-4,marginBottom:6}},
+            "Auto-switches once a size's order value reaches its Franchisee/"
+            +"Wholesale amount (set per size in Menu) — you can still tap a "
+            +"button above to override."),
           h("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:6}},
             [
               {id:"retail",label:"Retail",sub:"Regular"},
@@ -20172,9 +20299,14 @@ function App(){
           h("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10}},
             (function(){
               const _t0=localDate();
+              // See brWide above — a real range reads the direct query
+              // instead of the rolling 7-day orders window.
+              const _bw=(brWide&&brWide.key===(brFrom+".."+brTo)
+                &&!brWide.loading&&!brWide.err)?brWide:null;
+              const brOrdersSrc=_bw?_bw.orders:orders;
               const _r=(d)=>!brFrom||!brTo||((d||"")>=brFrom&&(d||"")<=brTo);
               const tally=(bid)=>{
-                const rows=orders.filter(o=>o.branch===bid
+                const rows=brOrdersSrc.filter(o=>o.branch===bid
                   &&o.status!=="void"&&o.status!=="cancelled"&&_r(o.date));
                 return {sales:rows.reduce((s,o)=>s+(o.total||0),0),
                         orders:rows.length};
@@ -20189,8 +20321,12 @@ function App(){
               });
             })().map(b=>{
               const _t=localDate();
+              // See brWide above — same direct-query fix as the tally IIFE.
+              const _bw=(brWide&&brWide.key===(brFrom+".."+brTo)
+                &&!brWide.loading&&!brWide.err)?brWide:null;
+              const brOrdersSrc=_bw?_bw.orders:orders;
               const _inR=(d)=>!brFrom||!brTo||((d||"")>=brFrom&&(d||"")<=brTo);
-              const bOrds=orders.filter(o=>o.branch===b.id
+              const bOrds=brOrdersSrc.filter(o=>o.branch===b.id
                 &&o.status!=="void"&&o.status!=="cancelled"
                 &&_inR(o.date));
               const bSales=bOrds.reduce((s,o)=>s+(o.total||0),0);
