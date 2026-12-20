@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261220-130800 -->
+<!-- BUILD:20261220-180900 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -2048,7 +2048,16 @@ function ItemCustomizer({ item,onAdd,onClose,optionGroups=[],priceType="retail",
         h("div",{style:{display:"flex",gap:9,alignItems:"center"}},
           h("div",{style:{display:"flex",alignItems:"center",gap:7,background:C.bg,borderRadius:9,padding:"4px"}},
             h("button",{onClick:()=>setQtySafe(qty-1),style:{width:30,height:30,borderRadius:7,border:"none",background:qty>1?"#fff":"#eee",cursor:qty>1?"pointer":"default",fontSize:16,fontWeight:700,color:qty>1?C.primary:C.muted}},"−"),
-            h("span",{style:{minWidth:20,textAlign:"center",fontWeight:900,fontSize:14}},qty),
+            // Typed quantity: lets a wholesale/bulk order (e.g. 1000pcs) be typed
+            // directly instead of tapping + hundreds of times. Raw digits go
+            // straight to setQty while the person is still typing (so the field
+            // can be cleared/retyped without snapping back to 1 mid-edit); the
+            // real clamp + freebie-cap recompute (setQtySafe) runs on blur/Enter.
+            h("input",{type:"text",inputMode:"numeric",pattern:"[0-9]*",value:qty,
+              onChange:(e)=>{const d=e.target.value.replace(/[^0-9]/g,"");setQty(d===""?"":Number(d));},
+              onBlur:()=>setQtySafe(Number(qty)||1),
+              onKeyDown:(e)=>{if(e.key==="Enter")e.target.blur();},
+              style:{width:48,minWidth:20,textAlign:"center",fontWeight:900,fontSize:14,border:"1px solid "+C.border,borderRadius:7,padding:"5px 2px",background:"#fff",color:C.text}}),
             h("button",{onClick:()=>setQtySafe(qty+1),style:{width:30,height:30,borderRadius:7,border:"none",background:"#fff",cursor:"pointer",fontSize:16,fontWeight:700,color:C.primary}},"+")
           ),
           h("button",{onClick:handleAdd,disabled:blocked,style:{flex:1,padding:"12px",background:blocked?"#eee":`linear-gradient(135deg,${C.primary},${C.dark})`,border:"none",borderRadius:10,color:blocked?"#999":"#fff",fontWeight:800,fontSize:13,cursor:blocked?"not-allowed":"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:9}},
@@ -5991,46 +6000,12 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
               )
             ),
 
-            // Auto-shift thresholds — ONE pair of ₱ boxes for the whole
-            // item, covering every size/variant (2026-12-20, at Norman's
-            // request: margins and requirement amounts are the same across
-            // sizes in practice, so a separate box per size was redundant
-            // and error-prone). Chowtime Main POS only — see getLineThresholds
-            // and autoPriceType in App(). Leave a box blank to disable that
-            // tier's auto-shift for this item.
-            h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,
-              marginBottom:10}},
-              h("div",null,
-                h("div",{style:{fontSize:11,fontWeight:700,color:"#BF360C",
-                  marginBottom:4,letterSpacing:1}},"AUTO-SHIFT TO FRANCHISEE @₱"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),
-                  value: item.franchiseeThresholdAmt||"",
-                  onChange:e=>setField("franchiseeThresholdAmt",
-                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
-                  placeholder:"auto off",
-                  title:"Chowtime Main POS only — auto-switch the WHOLE order "
-                    +"to Franchisee price once any size of this item reaches "
-                    +"this ₱ amount in the cart. Leave blank to disable.",
-                  style:{width:"100%",padding:"9px",border:"1px dashed #FFCC80",
-                    borderRadius:7,fontSize:13,outline:"none",boxSizing:"border-box",
-                    color:"#BF360C"}})
-              ),
-              h("div",null,
-                h("div",{style:{fontSize:11,fontWeight:700,color:"#6A1B9A",
-                  marginBottom:4,letterSpacing:1}},"AUTO-SHIFT TO WHOLESALE @₱"),
-                h("input",{type:"number",onFocus:e=>e.target.select(),
-                  value: item.wholesaleThresholdAmt||"",
-                  onChange:e=>setField("wholesaleThresholdAmt",
-                    e.target.value===""?0:(parseFloat(e.target.value)||0)),
-                  placeholder:"auto off",
-                  title:"Chowtime Main POS only — auto-switch the WHOLE order "
-                    +"to Wholesale price once any size of this item reaches "
-                    +"this ₱ amount in the cart. Leave blank to disable.",
-                  style:{width:"100%",padding:"9px",border:"1px dashed #E1BEE7",
-                    borderRadius:7,fontSize:13,outline:"none",boxSizing:"border-box",
-                    color:"#6A1B9A"}})
-              )
-            ),
+            // Auto-shift thresholds used to be set per item here — removed
+            // 2026-12-20, same day: the feature now lives as a single
+            // store-wide pair in Settings → Costing, checked against the
+            // WHOLE ORDER's total (see autoPriceType in App()), not any one
+            // item's own line amount, so a per-item box here no longer means
+            // anything.
 
             // Base price (Retail) — now comes after Franchisee/Wholesale, see note above
             h("div",{style:{marginBottom:10}},
@@ -6241,10 +6216,9 @@ function MenuEditor({menuItems,setMenuItems,db,user,showT,allMenuCats,customMenu
               // Per-size %+Fill removed 2026-12-20 (Norman's request) — the
               // margin % is now ONE item-level box in Basic Info, applied
               // live to every size's own cost. See applyMargins() above.
-              // Auto-shift threshold moved to one item-level box in Basic
-              // Info (2026-12-20, at Norman's request) — same ₱ amount now
-              // covers every size of this item, so it no longer lives here
-              // per-variant. See getLineThresholds in App().
+              // Auto-shift threshold no longer lives at the item/variant
+              // level at all — moved to one store-wide pair in Settings →
+              // Costing, same day (2026-12-20). See autoPriceType in App().
               h("div",{style:{display:"flex",alignItems:"center",gap:3,flexShrink:0},
                 title:"Wholesale price for this size — leave blank to use "
                   +"the item's Wholesale Price fallback above"},
@@ -14487,6 +14461,57 @@ function SettingsPage({db,user,showT,branches,companySettings,setCompanySettings
             h("span",{style:{fontSize:11,color:C.muted}},
               "0 = tell me about every change"))),
 
+        // Order-wide auto-shift to Wholesale/Franchisee pricing. Used to be a
+        // per-menu-item threshold compared against that one item's own line
+        // amount — switched 2026-12-20 to a single, store-wide threshold
+        // compared against the WHOLE order's total, per Norman: a ₱6,000 order
+        // split across several different products (e.g. Sauce + Frozen) should
+        // still qualify, not just ₱6,000 of one single item. Applies to every
+        // branch now, not just Main (see autoPriceType in App()).
+        h("div",{style:{marginTop:14,paddingTop:12,
+          borderTop:"1px solid "+C.border}},
+          h("div",{style:{fontSize:13,fontWeight:800,marginBottom:3}},
+            "Wholesale / Franchisee auto-shift"),
+          h("div",{style:{fontSize:11,color:C.muted,marginBottom:8,
+            lineHeight:1.6}},
+            "Once an order's TOTAL (all items combined) reaches an amount "+
+            "below, every item in that order prices at that tier instead of "+
+            "retail — each item still uses its own Franchisee/Wholesale % "+
+            "margin. An item with no Franchisee/Wholesale price set just "+
+            "keeps its normal price; it never drops to ₱0. Leave a box blank "+
+            "or 0 to disable that tier."),
+          h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}},
+            h("div",null,
+              h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,
+                marginBottom:4}},"AUTO-SHIFT TO WHOLESALE @₱ (order total)"),
+              h("input",{type:"number",min:"0",
+                value:companySettings.wholesaleThresholdAmt||"",
+                onChange:e=>setCompanySettings(p=>Object.assign({},p,
+                  {wholesaleThresholdAmt:e.target.value})),
+                onBlur:e=>{
+                  const v=Math.max(0,Number(e.target.value)||0);
+                  setCompanySettings(p=>Object.assign({},p,{wholesaleThresholdAmt:v}));
+                  save("Wholesale threshold set to ₱"+peso(v),{wholesaleThresholdAmt:v});
+                },
+                style:{width:"100%",padding:"8px 11px",fontSize:14,
+                  border:"1px solid "+C.border,borderRadius:8,outline:"none",
+                  boxSizing:"border-box"}})),
+            h("div",null,
+              h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,
+                marginBottom:4}},"AUTO-SHIFT TO FRANCHISEE @₱ (order total)"),
+              h("input",{type:"number",min:"0",
+                value:companySettings.franchiseeThresholdAmt||"",
+                onChange:e=>setCompanySettings(p=>Object.assign({},p,
+                  {franchiseeThresholdAmt:e.target.value})),
+                onBlur:e=>{
+                  const v=Math.max(0,Number(e.target.value)||0);
+                  setCompanySettings(p=>Object.assign({},p,{franchiseeThresholdAmt:v}));
+                  save("Franchisee threshold set to ₱"+peso(v),{franchiseeThresholdAmt:v});
+                },
+                style:{width:"100%",padding:"8px 11px",fontSize:14,
+                  border:"1px solid "+C.border,borderRadius:8,outline:"none",
+                  boxSizing:"border-box"}})))),
+
         h("div",{style:{display:"flex",gap:9,alignItems:"center",marginTop:12,
           paddingTop:12,borderTop:"1px solid "+C.border}},
           h("button",{
@@ -17128,21 +17153,21 @@ function App(){
     const base=getBase();
     return base||v.priceAdd|| item.unitPrice|| item.basePrice||0;
   };
-  // Auto-shift Price Type by cart value — Chowtime Main POS only, added
-  // 2026-12-20 at Norman's request. Each ITEM carries one Franchisee ₱
-  // threshold and one Wholesale ₱ threshold (set once in Menu's Basic Info
-  // — franchiseeThresholdAmt/wholesaleThresholdAmt — covering every size of
-  // that item; simplified 2026-12-20 from a separate box per size, since
-  // the requirement amount is the same across sizes in practice). Whenever
-  // ANY line's RETAIL-equivalent amount (qty × that size's retail price —
-  // always measured at retail, regardless of the Price Type currently
-  // selected, so thresholds don't chase their own tail once a line has
-  // already shifted) reaches its item's Wholesale threshold, the WHOLE
-  // order (every line, same as clicking the Wholesale button above)
-  // switches to Wholesale; short of that but past a Franchisee threshold,
-  // the whole order switches to Franchisee; otherwise Retail. This does not
-  // touch branch POs/stock transfers — those are a separate system this
-  // never runs for (gated on ct-main below). It is intentionally live:
+  // Auto-shift Price Type by cart value — added 2026-12-20 at Norman's
+  // request, re-scoped the same day from a per-item line amount to the
+  // WHOLE ORDER's total: a ₱6,000 order split across several different
+  // products (e.g. Sauce + Frozen) should still qualify, not just ₱6,000 of
+  // one single item. The two thresholds now live once, store-wide, in
+  // Settings → Costing (companySettings.wholesaleThresholdAmt /
+  // franchiseeThresholdAmt) — not per menu item. Each item keeps its own
+  // Franchisee/Wholesale % margin price regardless; an item with neither
+  // set just keeps its normal price (see getBase()/getPriceByType() above —
+  // already falls back safely, never drops to ₱0). Line amounts are always
+  // measured at RETAIL (qty × that size's retail price, regardless of the
+  // Price Type currently selected) so the threshold doesn't chase its own
+  // tail once the order has already shifted. Runs on every branch now, not
+  // just Main — this does not touch branch POs/stock transfers, those are a
+  // separate system (po_monitor) this never runs for. Intentionally live:
   // lower the qty back down and it reverts, same render.
   const getRetailAmt=( item)=>{
     const src=(menuWithOverrides||[]).find(m=>m.id=== item.id);
@@ -17154,29 +17179,17 @@ function App(){
     const unit=v?(v.priceAdd||0):( item.unitPrice|| item.basePrice||0);
     return unit*( item.qty||1);
   };
-  const getLineThresholds=( item)=>{
-    const src=(menuWithOverrides||[]).find(m=>m.id=== item.id);
-    return {
-      franchisee:Number(src&&src.franchiseeThresholdAmt)||0,
-      wholesale:Number(src&&src.wholesaleThresholdAmt)||0
-    };
-  };
   const autoPriceType=(()=>{
-    if(branchId!=="ct-main") return null; // feature off everywhere else
+    const fTh=Number(companySettings.franchiseeThresholdAmt)||0;
+    const wTh=Number(companySettings.wholesaleThresholdAmt)||0;
+    if(!fTh&&!wTh) return null; // neither threshold configured -> feature off
+    const orderTotal=cart.reduce((s,it)=>s+getRetailAmt(it),0);
     // Franchisee is the DEEPEST discount (lowest margin %), reserved for
-    // the biggest qualifying orders — so once any line clears its
-    // Franchisee threshold the whole order locks to Franchisee and nothing
-    // downgrades it back to Wholesale. Fixed 2026-12-20: this used to check
-    // Wholesale first and break, so a big order that cleared BOTH
-    // thresholds got stuck on Wholesale instead of upgrading to Franchisee.
-    let tier="retail";
-    for(const it of cart){
-      const amt=getRetailAmt(it);
-      const th=getLineThresholds(it);
-      if(th.franchisee>0&&amt>=th.franchisee){ tier="franchisee"; break; }
-      if(th.wholesale>0&&amt>=th.wholesale&&tier==="retail") tier="wholesale";
-    }
-    return tier;
+    // the biggest qualifying orders, so it takes priority over Wholesale
+    // once the order clears both thresholds.
+    if(fTh>0&&orderTotal>=fTh) return "franchisee";
+    if(wTh>0&&orderTotal>=wTh) return "wholesale";
+    return "retail";
   })();
   useEffect(()=>{
     if(autoPriceType&&autoPriceType!==priceType) setPriceType(autoPriceType);
@@ -17274,9 +17287,10 @@ function App(){
   const rmCart=cid=>setCart(p=>p.filter(i=>i.cartId!==cid));
   // FIX: old code froze lineTotal at unitPrice for BOGO -> 4 BOGO billed as 1.
   // Also rescales freebie picks so count always matches qty.
-  const chgQty=(cid,d)=>setCart(p=>p.map(i=>{
-    if(i.cartId!==cid)return i;
-    const q=Math.max(1,(i.qty||1)+d);
+  // Shared by both the +/- stepper (chgQty, relative) and the typed-quantity
+  // field (setCartQty, absolute) below — same freebie-recap + lineTotal math
+  // either way, just a different starting qty.
+  const _applyQty=(i,q)=>{
     const per=i.freePerUnit||0;
     let fr=(i.freebies||[]).map(f=>Object.assign({},f));
     if(per>0){
@@ -17292,7 +17306,13 @@ function App(){
     }
     const freeAdd=fr.reduce((a,f)=>a+((f.priceAdd||0)*(f.qty||0)),0);
     return Object.assign({},i,{qty:q,freebies:fr,lineTotal:(i.unitPrice||0)*q+freeAdd});
-  }));
+  };
+  const chgQty=(cid,d)=>setCart(p=>p.map(i=>
+    i.cartId!==cid?i:_applyQty(i,Math.max(1,(i.qty||1)+d))));
+  // Typed quantity for the cart row — lets a bulk order (e.g. 1000pcs) be
+  // typed directly instead of tapping the +/- stepper hundreds of times.
+  const setCartQty=(cid,nq)=>setCart(p=>p.map(i=>
+    i.cartId!==cid?i:_applyQty(i,Math.max(1,Math.round(Number(nq)||1)))));
 
   // Firestore rejects the WHOLE document if any field is `undefined`.
   // Cart  items carry variant/promo/emoji straight from the customizer, and those
@@ -29866,7 +29886,15 @@ function App(){
               h("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between"}},
                 h("div",{style:{display:"flex",alignItems:"center",gap:6,background:"#fff",borderRadius:7,padding:"3px"}},
                   h("button",{onClick:()=>chgQty( item.cartId,-1),style:{width:22,height:22,borderRadius:5,border:"none",background: item.qty>1?C.primary:"#eee",cursor: item.qty>1?"pointer":"default",color: item.qty>1?"#fff":"#ccc",fontSize:14,fontWeight:900,display:"flex",alignItems:"center",justifyContent:"center"}},"−"),
-                  h("span",{style:{minWidth:18,textAlign:"center",fontWeight:800,fontSize:14}}, item.qty),
+                  // Typed quantity, same reason as the item modal — bulk/wholesale
+                  // orders shouldn't need hundreds of taps. Keyed on qty so the
+                  // field remounts (fresh defaultValue) whenever +/- or a prior
+                  // typed edit changes the committed quantity.
+                  h("input",{key: item.cartId+"_qty_"+ item.qty,type:"text",inputMode:"numeric",pattern:"[0-9]*",
+                    defaultValue: item.qty,
+                    onBlur:(e)=>{const n=parseInt(e.target.value.replace(/[^0-9]/g,""),10);setCartQty( item.cartId,isNaN(n)?1:n);},
+                    onKeyDown:(e)=>{if(e.key==="Enter")e.target.blur();},
+                    style:{width:34,minWidth:18,textAlign:"center",fontWeight:800,fontSize:14,border:"1px solid "+C.border,borderRadius:5,padding:"2px 0",background:"#fff",color:C.text}}),
                   h("button",{onClick:()=>chgQty( item.cartId,1),style:{width:22,height:22,borderRadius:5,border:"none",background:C.primary,cursor:"pointer",color:"#fff",fontSize:14,fontWeight:900,display:"flex",alignItems:"center",justifyContent:"center"}},"+")
                 ),
                 h("div",{style:{textAlign:"right",flexShrink:0}},
