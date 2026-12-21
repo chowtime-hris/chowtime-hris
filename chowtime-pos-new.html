@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261220-180900 -->
+<!-- BUILD:20261221-191500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -16029,6 +16029,11 @@ function App(){
   const [brFrom,setBrFrom]=useState(localDate());        // branches overview range
   const [brTo,setBrTo]=useState(localDate());
   const [brSort,setBrSort]=useState("sales_desc");       // branches overview order
+  // Branch P&L's per-branch Cash Short/Over day list — collapsed by default
+  // (2026-12-21, at Norman's request: the day-by-day breakdown for every
+  // branch at once made the page very long). Keyed by branch id; expanding
+  // one doesn't affect the others.
+  const [plCashOpen,setPlCashOpen]=useState({});
   const [zBranch,setZBranch]=useState("");               // Z-Reading branch (owner)
   // A 10" iPad is 768px in portrait and 1024 in landscape. A fixed 192px
   // sidebar costs a quarter of the portrait width, which is what pushed the
@@ -26388,21 +26393,35 @@ function App(){
             // look at another branch.
             wideRows.filter(function(r){return r.cashMatches&&r.cashMatches.length>0;})
               .map(function(r){
+                const isOpen=!!plCashOpen[r.b.id];
+                const net=r.cashMatches.reduce(function(s,m){return s+(m.variance||0);},0);
                 return h("div",{key:r.b.id,style:{background:"#FAFAFA",
                     border:"1px solid "+C.border,borderRadius:11,
                     padding:"10px 13px",marginBottom:12}},
-                  h("div",{style:{fontSize:12,fontWeight:800,color:C.muted,
-                    marginBottom:6}},
-                    (r.b.name||r.b.id)+" — Cash Short/Over, closed days in "
-                      +"this range ("+r.cashMatches.length+")"),
-                  r.cashMatches.slice().sort(function(a,b){
+                  h("div",{onClick:function(){setPlCashOpen(function(p){
+                      return Object.assign({},p,{[r.b.id]:!p[r.b.id]});
+                    });},
+                    style:{display:"flex",justifyContent:"space-between",
+                      alignItems:"center",cursor:"pointer"}},
+                    h("div",{style:{fontSize:12,fontWeight:800,color:C.muted}},
+                      (r.b.name||r.b.id)+" — Cash Short/Over, closed days in "
+                        +"this range ("+r.cashMatches.length+")"),
+                    h("div",{style:{display:"flex",alignItems:"center",gap:8}},
+                      h("span",{style:{fontSize:12,fontWeight:800,
+                        color:Math.abs(net)<0.01?C.muted:(net>0?C.success:C.danger)}},
+                        Math.abs(net)<0.01?"balanced"
+                          :((net>0?"+":"−")+"₱"+peso(Math.abs(net)))),
+                      h("span",{style:{fontSize:11,color:C.muted,
+                        transform:isOpen?"rotate(180deg)":"none",
+                        display:"inline-block",transition:"transform .15s"}},"▼"))),
+                  isOpen&&r.cashMatches.slice().sort(function(a,b){
                       return String(a.date||"").localeCompare(String(b.date||""));
                     })
                     .map(function(m,i){
                       const v=m.variance;
                       return h("div",{key:i,style:{display:"flex",
                         justifyContent:"space-between",fontSize:12,
-                        padding:"3px 0",
+                        padding:"3px 0",marginTop:i===0?8:0,
                         borderTop:i>0?"1px solid "+C.border:"none"}},
                         h("span",{style:{color:C.muted}},m.date),
                         h("span",{style:{fontWeight:700,
