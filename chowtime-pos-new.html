@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261221-195500 -->
+<!-- BUILD:20261221-201900 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -23345,9 +23345,12 @@ function App(){
           // Owner sets one amount per branch per bill here, then "generates"
           // them into real expense rows for whichever month — instead of
           // retyping roughly-the-same figures every cutoff.
-          user.role==="owner"&&h("div",{style:{display:"flex",gap:8,
+          // Common Items (below) is Owner + Manager, same as the catalog
+          // itself — crew/cashier accounts never see either button, only the
+          // quick-pick dropdown it feeds in Add Expense.
+          (user.role==="owner"||user.role==="manager")&&h("div",{style:{display:"flex",gap:8,
             marginBottom:10,flexWrap:"wrap"}},
-            h("button",{
+            user.role==="owner"&&h("button",{
               onClick:()=>{
                 if(!fixedSetupOpen){
                   const base=JSON.parse(JSON.stringify(fixedRemote));
@@ -23382,11 +23385,16 @@ function App(){
                 color:expItemsSetupOpen?C.primary:C.text}},
               "📦 Common Items")),
 
-          // "Common Items" preset editor — Norman maintains the catalog of
-          // frequently-bought supplies (name + a free-text size note) here,
-          // used to populate the quick-pick dropdown in Add Expense's item
-          // rows. Same open/draft/save pattern as Fixed Expenses Setup above.
-          expItemsSetupOpen&&(function(){
+          // "Common Items" preset editor — Owner or branch Manager maintains
+          // the catalog of frequently-bought supplies (name + a free-text
+          // size note) here, used to populate the quick-pick dropdown in Add
+          // Expense's item rows. Same open/draft/save pattern as Fixed
+          // Expenses Setup above. Role-gated on the PANEL itself, not just
+          // the toggle button above — 2026-12-21 fix: a branch account that
+          // takes over this browser tab after an owner session, without a
+          // full reload, would otherwise still see whatever panel the owner
+          // had left open, since React state doesn't know the role changed.
+          (user.role==="owner"||user.role==="manager")&&expItemsSetupOpen&&(function(){
             const draft=expItemsDraft||[];
             const setRow=(idx,patch)=>setExpItemsDraft(p=>p.map((r,i)=>
               i===idx?Object.assign({},r,patch):r));
@@ -23427,6 +23435,7 @@ function App(){
                   const clean=draft.filter(r=>r.name&&r.name.trim());
                   await setDoc(doc(db,"settings","expenseItems"),{items:clean});
                   showT("Common Items saved");
+                  setExpItemsSetupOpen(false);
                 }),style:{padding:"8px 16px",
                   background:`linear-gradient(135deg,${C.primary},${C.dark})`,
                   border:"none",borderRadius:8,color:"#fff",fontWeight:700,
