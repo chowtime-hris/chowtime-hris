@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261221-191500 -->
+<!-- BUILD:20261221-195500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -15842,6 +15842,25 @@ function App(){
     },onErr("fixedExpenses"));
     return()=>unsub();
   },[]);
+  // "Common Items" preset list for Add Expense's structured line items —
+  // added 2026-12-21 at Norman's request: crew were typing a free-text
+  // expense breakdown in whatever format they felt like ("Milk - 93",
+  // "Magic milk-93", "Water gallon 35x3=105"), making it impossible to tell
+  // what was actually bought or in what size. Norman maintains this list
+  // himself (name + a free-text size note like "1 bar = 200g" or "1 gallon
+  // = 4L") via the "📦 Common Items" button on the Expenses page; crew just
+  // pick from it (or "Other" for anything not listed) when adding an
+  // expense — see the add_exp modal below.
+  const [expItems,setExpItems]=useState([]);
+  const [expItemsDraft,setExpItemsDraft]=useState(null);
+  const [expItemsSetupOpen,setExpItemsSetupOpen]=useState(false);
+  useEffect(()=>{
+    const unsub=onSnapshot(doc(db,"settings","expenseItems"),snap=>{
+      const d=snap.exists()?snap.data():{};
+      setExpItems(Array.isArray(d.items)?d.items:[]);
+    },onErr("expenseItems"));
+    return()=>unsub();
+  },[]);
   // Tax (3%) and Sinking Fund (10%) are both taken on Operating Income —
   // confirmed against Norman's own tracked figures. Sinking Fund and the
   // Tita Lorna profit share are each optional, remembered locally so the
@@ -16108,7 +16127,8 @@ function App(){
   const [pendingSync,setPendingSync]=useState(false);
   const [hrisReady,setHrisReady]=useState(false);
   const [dbReady,setDbReady]=useState(false);
-  const [newExp,setNewExp]=useState({cat:"Utilities",desc:"",amount:"",date:""});
+  const blankExpItem=()=>({name:"",unit:"",qty:1,price:"",presetId:""});
+  const [newExp,setNewExp]=useState({cat:"Utilities",date:"",items:[blankExpItem()]});
   const [newCash,setNewCash]=useState({type:"in",desc:"",amount:""});
   const [newStaff,setNewStaff]=useState({name:"",role:"cashier",branch:"ct-wsfp",email:"",password:""});
 
@@ -23349,7 +23369,69 @@ function App(){
                 border:"1px solid "+(fixedSetupOpen?C.primary:C.border),
                 background:fixedSetupOpen?"#F3E9F7":"#fff",
                 color:fixedSetupOpen?C.primary:C.text}},
-              "⚙️ Fixed Expenses Setup")),
+              "⚙️ Fixed Expenses Setup"),
+            h("button",{
+              onClick:()=>{
+                if(!expItemsSetupOpen) setExpItemsDraft(JSON.parse(JSON.stringify(expItems)));
+                setExpItemsSetupOpen(v=>!v);
+              },
+              style:{padding:"7px 13px",borderRadius:8,fontSize:13,fontWeight:700,
+                cursor:"pointer",
+                border:"1px solid "+(expItemsSetupOpen?C.primary:C.border),
+                background:expItemsSetupOpen?"#F3E9F7":"#fff",
+                color:expItemsSetupOpen?C.primary:C.text}},
+              "📦 Common Items")),
+
+          // "Common Items" preset editor — Norman maintains the catalog of
+          // frequently-bought supplies (name + a free-text size note) here,
+          // used to populate the quick-pick dropdown in Add Expense's item
+          // rows. Same open/draft/save pattern as Fixed Expenses Setup above.
+          expItemsSetupOpen&&(function(){
+            const draft=expItemsDraft||[];
+            const setRow=(idx,patch)=>setExpItemsDraft(p=>p.map((r,i)=>
+              i===idx?Object.assign({},r,patch):r));
+            const addRow=()=>setExpItemsDraft(p=>[...p,
+              {id:"exi_"+Date.now()+"_"+p.length,name:"",size:""}]);
+            const rmRow=(idx)=>setExpItemsDraft(p=>p.filter((_,i)=>i!==idx));
+            return h("div",{style:{background:"#fff",border:"1px solid "+C.border,
+                borderRadius:12,padding:"14px",marginBottom:14}},
+              h("div",{style:{fontSize:13,fontWeight:800,marginBottom:3}},
+                "📦 Common Items"),
+              h("div",{style:{fontSize:11,color:C.muted,marginBottom:10,
+                lineHeight:1.6}},
+                "Items crew buys often, each with its usual pack size (e.g. "+
+                "\"1 bar = 200g\", \"1 gallon = 4L\"). These show up as a "+
+                "quick-pick in Add Expense so the name and size are never "+
+                "typed free-hand."),
+              h("div",{style:{display:"grid",gap:7,marginBottom:10}},
+                draft.map(function(r,idx){
+                  return h("div",{key:r.id,style:{display:"flex",gap:7}},
+                    h("input",{value:r.name,placeholder:"Item name (e.g. Butter)",
+                      onChange:e=>setRow(idx,{name:e.target.value}),
+                      style:{flex:2,padding:"8px",border:"1px solid "+C.border,
+                        borderRadius:7,fontSize:13,outline:"none",minWidth:0}}),
+                    h("input",{value:r.size,placeholder:"Size (e.g. 1 bar = 200g)",
+                      onChange:e=>setRow(idx,{size:e.target.value}),
+                      style:{flex:2,padding:"8px",border:"1px solid "+C.border,
+                        borderRadius:7,fontSize:13,outline:"none",minWidth:0}}),
+                    h("button",{onClick:()=>rmRow(idx),
+                      style:{background:"none",border:"none",color:C.danger,
+                        fontSize:16,cursor:"pointer",flexShrink:0}},"🗑"));
+                })),
+              h("div",{style:{display:"flex",gap:9}},
+                h("button",{onClick:addRow,style:{padding:"8px 13px",
+                  background:"#fff",border:"1px dashed "+C.border,borderRadius:8,
+                  color:C.primary,fontWeight:700,fontSize:13,cursor:"pointer"}},
+                  "➕ Add Item"),
+                h("button",{onClick:onceClick(async()=>{
+                  const clean=draft.filter(r=>r.name&&r.name.trim());
+                  await setDoc(doc(db,"settings","expenseItems"),{items:clean});
+                  showT("Common Items saved");
+                }),style:{padding:"8px 16px",
+                  background:`linear-gradient(135deg,${C.primary},${C.dark})`,
+                  border:"none",borderRadius:8,color:"#fff",fontWeight:700,
+                  fontSize:13,cursor:"pointer"}},"💾 Save")));
+          })(),
 
           fixedSetupOpen&&fixedDraft&&(function(){
             const items=fixedDraft.items||[];
@@ -23766,8 +23848,33 @@ function App(){
             )
           ),
 
-          modal==="add_exp"&&h("div",{style:{position:"fixed",inset:0,background:"rgba(0,0,0,.5)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:900}},
-            h("div",{style:{background:"#fff",width:360,borderRadius:14,padding:"18px",boxShadow:"0 20px 60px rgba(0,0,0,.3)"}},
+          modal==="add_exp"&&(function(){
+            // Structured line items, replacing the old free-text DESCRIPTION +
+            // manually-typed AMOUNT — added 2026-12-21 at Norman's request.
+            // Crew were typing the item breakdown however they felt like
+            // ("Milk - 93", "Magic milk-93", "Water gallon 35x3=105") and
+            // separately typing a total they'd computed by hand, so there was
+            // no consistent record of what was actually bought, and the total
+            // could silently be wrong. Now every row is Item + Qty + Unit
+            // Price, the line total and the overall amount are both always
+            // computed, never typed — there is no field left where free text
+            // can stand in for the real breakdown.
+            const items=newExp.items&&newExp.items.length?newExp.items:[blankExpItem()];
+            const lineTotal=(it)=>(Number(it.qty)||0)*(Number(it.price)||0);
+            const grandTotal=items.reduce((s,it)=>s+lineTotal(it),0);
+            const setItem=(idx,patch)=>setNewExp(p=>({...p,
+              items:(p.items||[]).map((it,i)=>i===idx?Object.assign({},it,patch):it)}));
+            const pickPreset=(idx,presetId)=>{
+              if(!presetId){ setItem(idx,{presetId:"",name:"",unit:""}); return; }
+              const preset=expItems.find(x=>x.id===presetId);
+              setItem(idx,{presetId:presetId,name:(preset&&preset.name)||"",
+                unit:(preset&&preset.size)||""});
+            };
+            const addRow=()=>setNewExp(p=>({...p,items:[...(p.items||[]),blankExpItem()]}));
+            const rmRow=(idx)=>setNewExp(p=>({...p,
+              items:(p.items||[]).length<=1?p.items:(p.items||[]).filter((_,i)=>i!==idx)}));
+            return h("div",{style:{position:"fixed",inset:0,background:"rgba(0,0,0,.5)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:900}},
+            h("div",{style:{background:"#fff",width:420,maxHeight:"88vh",overflowY:"auto",borderRadius:14,padding:"18px",boxShadow:"0 20px 60px rgba(0,0,0,.3)"}},
               h("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:14}},h("b",null,"Add Expense"),h("button",{onClick:()=>setModal(null),style:{background:"none",border:"none",fontSize:17,cursor:"pointer"}},"×")),
               h("div",{style:{display:"grid",gap:8}},
                 h("div",null,
@@ -23781,19 +23888,83 @@ function App(){
                     color:"rgba(255,255,255,.85)",fontWeight:700,marginTop:3}},
                     "Will be filed under "+newExp.date+", not today")),
                 h("div",null,h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,marginBottom:4,letterSpacing:1}},"CATEGORY"),h("select",{value:newExp.cat,onChange:e=>setNewExp(p=>({...p,cat:e.target.value})),style:{width:"100%",padding:"8px",border:"1px solid "+C.border,borderRadius:7,fontSize:13,outline:"none"}},EXPENSE_CATS.map(c=>h("option",{key:c},c)))),
-                h("div",null,h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,marginBottom:4,letterSpacing:1}},"DESCRIPTION"),h("textarea",{value:newExp.desc,onChange:e=>setNewExp(p=>({...p,desc:e.target.value})),rows:3,placeholder:"One per line:\nIce \u2014 2 bag\nLPG refill",style:{width:"100%",padding:"8px",border:"1px solid "+C.border,borderRadius:7,fontSize:13,outline:"none",boxSizing:"border-box",resize:"vertical",fontFamily:"inherit",lineHeight:1.45}})),
-                h("div",null,h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,marginBottom:4,letterSpacing:1}},"AMOUNT (₱)"),h("input",{type:"number",onFocus:e=>e.target.select(),value:newExp.amount,onChange:e=>setNewExp(p=>({...p,amount:e.target.value})),placeholder:"0.00",style:{width:"100%",padding:"8px",border:"1px solid "+C.border,borderRadius:7,fontSize:14,fontWeight:700,outline:"none",boxSizing:"border-box"}})),
+
+                h("div",{style:{fontSize:11,fontWeight:700,color:C.muted,letterSpacing:1}},"ITEMS BOUGHT"),
+                h("div",{style:{display:"grid",gap:10}},
+                  items.map((it,idx)=>h("div",{key:idx,style:{border:"1px solid "+C.border,
+                      borderRadius:9,padding:"9px 10px",background:C.bg}},
+                    h("div",{style:{display:"flex",gap:6,marginBottom:6}},
+                      h("select",{value:it.presetId||"",
+                        onChange:e=>pickPreset(idx,e.target.value),
+                        style:{flex:1,padding:"7px",border:"1px solid "+C.border,
+                          borderRadius:7,fontSize:12,outline:"none",minWidth:0}},
+                        h("option",{value:""},"— Other (type below) —"),
+                        expItems.map(p=>h("option",{key:p.id,value:p.id},
+                          p.name+(p.size?" ("+p.size+")":"")))),
+                      items.length>1&&h("button",{onClick:()=>rmRow(idx),
+                        style:{background:"none",border:"none",color:C.danger,
+                          fontSize:15,cursor:"pointer",flexShrink:0}},"🗑")),
+                    !it.presetId&&h("div",{style:{display:"flex",gap:6,marginBottom:6}},
+                      h("input",{value:it.name,placeholder:"Item name",
+                        onChange:e=>setItem(idx,{name:e.target.value}),
+                        style:{flex:2,padding:"7px",border:"1px solid "+C.border,
+                          borderRadius:7,fontSize:12,outline:"none",minWidth:0}}),
+                      h("input",{value:it.unit,placeholder:"Size (e.g. 1 bar = 200g)",
+                        onChange:e=>setItem(idx,{unit:e.target.value}),
+                        style:{flex:2,padding:"7px",border:"1px solid "+C.border,
+                          borderRadius:7,fontSize:12,outline:"none",minWidth:0}})),
+                    it.presetId&&it.unit&&h("div",{style:{fontSize:11,color:C.muted,
+                      marginBottom:6}},it.unit),
+                    h("div",{style:{display:"flex",gap:6,alignItems:"center"}},
+                      h("input",{type:"number",min:"0",onFocus:e=>e.target.select(),
+                        value:it.qty,placeholder:"Qty",
+                        onChange:e=>setItem(idx,{qty:e.target.value}),
+                        style:{width:55,padding:"7px",border:"1px solid "+C.border,
+                          borderRadius:7,fontSize:12,outline:"none"}}),
+                      h("span",{style:{fontSize:12,color:C.muted}},"×"),
+                      h("input",{type:"number",min:"0",onFocus:e=>e.target.select(),
+                        value:it.price,placeholder:"Unit Price",
+                        onChange:e=>setItem(idx,{price:e.target.value}),
+                        style:{flex:1,padding:"7px",border:"1px solid "+C.border,
+                          borderRadius:7,fontSize:12,outline:"none",minWidth:0}}),
+                      h("span",{style:{fontSize:12,color:C.muted}},"="),
+                      h("div",{style:{fontWeight:800,fontSize:13,minWidth:60,
+                        textAlign:"right"}},"₱"+peso(lineTotal(it)))
+                    )
+                  ))
+                ),
+                h("button",{onClick:addRow,style:{padding:"8px",background:"#fff",
+                  border:"1px dashed "+C.border,borderRadius:8,color:C.primary,
+                  fontWeight:700,fontSize:12,cursor:"pointer"}},"➕ Add Item"),
+
+                h("div",{style:{display:"flex",justifyContent:"space-between",
+                  alignItems:"center",padding:"9px 11px",background:"#F3E9F7",
+                  borderRadius:8}},
+                  h("span",{style:{fontSize:12,fontWeight:700,color:C.primary}},
+                    "TOTAL AMOUNT"),
+                  h("span",{style:{fontSize:16,fontWeight:900,color:C.primary}},
+                    "₱"+peso(grandTotal))),
+
                 h("div",{style:{background:"#FFF8E1",border:"1px solid #FFE082",
                   borderRadius:8,padding:"8px 11px",fontSize:12,color:"#BF360C",
                   lineHeight:1.45}},
                   h("b",null,"This comes out of the cash drawer."),
                   " Every expense is money that left, so it is taken off Expected Cash in the cash count and in the Z-Reading."),
                 h("button",{onClick:onceClick(async()=>{
-                  if(!newExp.desc||!newExp.amount){showT("Fill all fields","warn");return;}
-                  const _amt=parseFloat(newExp.amount)||0;
+                  const valid=items.filter(it=>it.name&&(Number(it.qty)||0)>0&&(Number(it.price)||0)>0);
+                  if(!valid.length){showT("Fill in at least one item (name, qty, price)","warn");return;}
+                  const _amt=grandTotal;
                   const _date=newExp.date||localDate();
+                  // desc stays a plain string for every existing reader
+                  // (reports/CSV/search), generated from the structured
+                  // items rather than typed free-hand.
+                  const _desc=valid.map(it=>it.name
+                    +(it.unit?" ("+it.unit+")":"")
+                    +" x"+(Number(it.qty)||0)
+                    +" @ ₱"+peso(Number(it.price)||0)
+                    +" = ₱"+peso(lineTotal(it))).join("\n");
                   const _exp=await addDoc(collection(db,"expenses"),{branch:branchId,cat:newExp.cat,
-                    desc:newExp.desc,amount:_amt,
+                    desc:_desc,amount:_amt,items:valid,
                     date:_date,
                     fromDrawer:true,
                     enteredOn:localDate(),   // keep when it was keyed in, for audit
@@ -23803,15 +23974,17 @@ function App(){
                   // Z-Reading read `expenses` directly, so there is nothing to
                   // fall out of step when an expense is edited or deleted.
                   await logCAEvent(db,{_docId:_exp.id,kind:"Expense",
-                    type:"Expense",staffName:newExp.cat+" — "+newExp.desc,
+                    type:"Expense",staffName:newExp.cat+" — "+_desc,
                     branch:branchId,amount:_amt},"expense_created",user.name,{});
-                  setNewExp({cat:"Utilities",desc:"",amount:"",date:""});setModal(null);
+                  setNewExp({cat:"Utilities",date:"",items:[blankExpItem()]});setModal(null);
                   showT("Expense recorded \u00B7 \u20B1"+peso(_amt)+" Cash Out");
                   return true;
                 }),style:{padding:"10px",background:`linear-gradient(135deg,${C.primary},${C.dark})`,border:"none",borderRadius:8,color:"#fff",fontWeight:700,cursor:"pointer"}},"Save Expense")
               )
             )
           )
+          ;
+          })()
           );
         })(),
 
