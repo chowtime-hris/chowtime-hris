@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261223-173000 -->
+<!-- BUILD:20261223-182000 -->
 </head>
 <body>
 
@@ -1735,6 +1735,12 @@ function monLastEntry(itemId){
   return rows[rows.length-1];
 }
 let editingMonItemId = null;
+// Owner-only edit of a past log entry, with cascading recompute: a row's
+// Start always equals the End of the row before it (by timestamp), so
+// fixing one entry's Add/Used must also push new Start/End through every
+// LATER entry or the running balance goes out of sync. Start itself is
+// never editable — only Add/Used/Price/Remarks (Dec 23 2026, Norman's request).
+let monLogEditKey = null;
 function renderMonitoring(main){
   const items = state.monItems || {};
   const itemKeys = Object.keys(items).sort((a,b)=>String(items[a].name||'').localeCompare(String(items[b].name||'')));
@@ -1743,7 +1749,9 @@ function renderMonitoring(main){
   const sel = monSelItem;
   const it = sel ? items[sel] : null;
   const lastEnd = sel ? (monLastEntry(sel) ? Number(monLastEntry(sel).end)||0 : 0) : 0;
-  const recent = sel ? Object.entries(state.monLog[sel]||{}).map(([id,r])=>r).sort((a,b)=>(b.timestamp||0)-(a.timestamp||0)).slice(0,5) : [];
+  const recent = sel ? Object.entries(state.monLog[sel]||{}).map(([id,r])=>({key:id, ...r})).sort((a,b)=>(b.timestamp||0)-(a.timestamp||0)).slice(0,5) : [];
+  if(monLogEditKey && (!sel || !(state.monLog[sel]||{})[monLogEditKey])) monLogEditKey = null;
+  const editRow = (sel && monLogEditKey) ? state.monLog[sel][monLogEditKey] : null;
 
   main.innerHTML = `
   ${SUPERVISOR_MODE ? '' : `
@@ -1794,16 +1802,41 @@ function renderMonitoring(main){
     <div class="msg info" style="margin-top:8px">End (matitira): <strong id="monEndPreviewInp">${fmt(lastEnd)}</strong> ${it.unit||''}</div>
     <div class="foot-actions"><button class="btn gold" id="saveMonBtn">+ Save Entry</button></div>
     <div class="table-wrap" style="margin-top:14px"><table>
-      <thead><tr><th>Date</th><th>Time</th><th>Start</th><th>Add</th><th>Price</th><th>Used</th><th>End</th><th>By</th><th>Remarks</th></tr></thead>
+      <thead><tr><th>Date</th><th>Time</th><th>Start</th><th>Add</th><th>Price</th><th>Used</th><th>End</th><th>By</th><th>Remarks</th>${SUPERVISOR_MODE?'':'<th></th>'}</tr></thead>
       <tbody>
       ${recent.length ? recent.map(r=>`
         <tr><td>${r.date||''}</td><td>${r.time||''}</td><td>${fmt(r.start)}</td>
           <td>${fmt(r.add)}${r.addUnit?' ('+r.addUnit+')':''}</td>
           <td>${r.addPrice!=null?'₱'+fmt(r.addPrice):'—'}</td><td>${fmt(r.used)}</td>
-          <td>${fmt(r.end)}</td><td>${r.loggedBy||''}</td><td>${r.remarks||''}</td></tr>
-      `).join('') : `<tr><td colspan="9" class="empty">Wala pang entry.</td></tr>`}
+          <td>${fmt(r.end)}</td><td>${r.loggedBy||''}</td><td>${r.remarks||''}</td>
+          ${SUPERVISOR_MODE?'':`<td><button class="btn ghost monEditLogBtn" data-key="${r.key}" style="padding:4px 10px">Edit</button></td>`}</tr>
+      `).join('') : `<tr><td colspan="${SUPERVISOR_MODE?9:10}" class="empty">Wala pang entry.</td></tr>`}
       </tbody>
     </table></div>
+    ${(!SUPERVISOR_MODE && editRow) ? `
+    <div class="card" style="border:2px solid var(--warn);margin-top:14px">
+      <h2>Edit Log Entry</h2>
+      <div class="msg info">Babaguhin lang ang Add/Used/Price/Remarks. Ang Start ay hindi pwedeng baguhin dito — kung may mga entry PAGKATAPOS nito, awtomatiko ring maa-adjust ang kanilang Start/End.</div>
+      <div class="row">
+        <div><label>Petsa / Oras (hindi na-eedit)</label><input id="monLogEditDT" readonly value="${(editRow.date||'')+' '+(editRow.time||'')}"></div>
+        <div><label>Start (${it.unit||''}) — hindi na-eedit</label><input id="monLogEditStart" readonly value="${editRow.start}" style="background:#f3e9f7;font-weight:800"></div>
+      </div>
+      <div class="row">
+        <div><label>Add (${it.unit||''})</label><input id="monLogEditAdd" type="number" min="0" step="any" value="${editRow.add}"></div>
+        <div><label>Used (${it.unit||''})</label><input id="monLogEditUsed" type="number" min="0" step="any" value="${editRow.used}"></div>
+      </div>
+      <div class="row">
+        <div><label>Price paid (₱)</label><input id="monLogEditPrice" type="number" min="0" step="any" value="${editRow.addPrice!=null?editRow.addPrice:''}" placeholder="Optional"></div>
+        <div><label>Remarks</label><input id="monLogEditRemarks" value="${editRow.remarks||''}" placeholder="Optional"></div>
+      </div>
+      <div class="msg info" style="margin-top:8px">Bagong End: <strong id="monLogEditEndPreview">${fmt(editRow.start+editRow.add-editRow.used)}</strong> ${it.unit||''}</div>
+      <div class="foot-actions">
+        <button class="btn gold" id="saveMonLogEditBtn">Save Changes</button>
+        <button class="btn ghost" id="cancelMonLogEditBtn">Cancel</button>
+      </div>
+      <div id="monLogEditStatus" class="msg" style="margin-top:8px;display:none"></div>
+    </div>
+    ` : ''}
     ` : ''}
   </div>
   `;
@@ -1886,6 +1919,66 @@ function renderMonitoring(main){
         btn.disabled = false;
       });
     };
+
+    if(!SUPERVISOR_MODE){
+      document.querySelectorAll('.monEditLogBtn').forEach(b=>{
+        b.onclick = ()=>{ monLogEditKey = b.dataset.key; renderMonitoring(main); };
+      });
+      const cancelLogBtn = document.getElementById('cancelMonLogEditBtn');
+      if(cancelLogBtn) cancelLogBtn.onclick = ()=>{ monLogEditKey = null; renderMonitoring(main); };
+      const editAddEl = document.getElementById('monLogEditAdd');
+      const editUsedEl = document.getElementById('monLogEditUsed');
+      if(editAddEl && editUsedEl){
+        const recalcEdit = ()=>{
+          const start = Number(document.getElementById('monLogEditStart').value)||0;
+          const add = Number(editAddEl.value)||0;
+          const used = Number(editUsedEl.value)||0;
+          document.getElementById('monLogEditEndPreview').textContent = fmt(start+add-used);
+        };
+        editAddEl.oninput = recalcEdit;
+        editUsedEl.oninput = recalcEdit;
+      }
+      const saveLogBtn = document.getElementById('saveMonLogEditBtn');
+      if(saveLogBtn) saveLogBtn.onclick = ()=>{
+        const key = monLogEditKey; if(!key) return;
+        const newAdd = Number(document.getElementById('monLogEditAdd').value)||0;
+        const newUsed = Number(document.getElementById('monLogEditUsed').value)||0;
+        const priceVal = document.getElementById('monLogEditPrice').value;
+        const remarks = document.getElementById('monLogEditRemarks').value.trim();
+        const statusEl = document.getElementById('monLogEditStatus');
+        const all = Object.entries(state.monLog[sel]||{}).map(([k,r])=>({key:k, ...r}));
+        all.sort((a,b)=>(a.timestamp||0)-(b.timestamp||0));
+        const idx = all.findIndex(r=>r.key===key);
+        if(idx===-1){ alert('Entry not found — baka na-delete na habang ina-edit mo.'); monLogEditKey=null; renderMonitoring(main); return; }
+        const updates = {};
+        let runningEnd, laterCount = 0;
+        for(let i=idx;i<all.length;i++){
+          const row = all[i];
+          const start = (i===idx) ? (Number(row.start)||0) : runningEnd;
+          const rowAdd = (i===idx) ? newAdd : (Number(row.add)||0);
+          const rowUsed = (i===idx) ? newUsed : (Number(row.used)||0);
+          const end = start + rowAdd - rowUsed;
+          updates[row.key+'/start'] = start;
+          updates[row.key+'/add'] = rowAdd;
+          updates[row.key+'/used'] = rowUsed;
+          updates[row.key+'/end'] = end;
+          runningEnd = end;
+          if(i>idx) laterCount++;
+        }
+        updates[key+'/addPrice'] = (priceVal!=='') ? Number(priceVal) : null;
+        updates[key+'/remarks'] = remarks || null;
+        saveLogBtn.disabled = true;
+        DB.ref('chowtimeProduction/monLog/'+sel).update(updates).then(()=>{
+          monLogEditKey = null;
+          renderMonitoring(main);
+          if(laterCount) alert(laterCount+' sumunod na entry din na-adjust ang Start/End.');
+        }).catch(e=>{
+          saveLogBtn.disabled = false;
+          statusEl.style.display = 'block';
+          statusEl.textContent = 'Error: ' + e.message;
+        });
+      };
+    }
   }
 }
 

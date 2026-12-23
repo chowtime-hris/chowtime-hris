@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261223-173000 -->
+<!-- BUILD:20261223-182000 -->
 </head>
 <body>
 
@@ -393,7 +393,7 @@
       <div id="wasteLogToday" style="margin-top:14px;"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="monSheetCard">
       <h2>📋 Monitoring Sheet</h2>
       <p class="sub">Para sa Rice, Oil, Carrots, Cabbage at iba pang item na gusto ni Owner ma-trace — i-log ang bagong dating at nagamit, para awtomatikong makwenta ang natitira.</p>
       <label>Item</label>
@@ -636,10 +636,34 @@
     </div>
     <div class="card">
       <h2>Monitoring Log</h2>
-      <p class="sub">Running history ng Start/Add/Used/End per item — ito ang ipinasok ng crew sa kanilang screen.</p>
+      <p class="sub">Running history ng Start/Add/Used/End per item — ito ang ipinasok ng crew sa kanilang screen. Owner lang ang pwedeng mag-edit.</p>
       <select id="monHistItemSelect" onchange="loadMonHistory()" style="margin-bottom:10px;"><option value="">Select item…</option></select>
-      <table><thead><tr><th>Date</th><th>Time</th><th class="num">Start</th><th class="num">Add</th><th class="num">Price</th><th class="num">Used</th><th class="num">End</th><th>By</th><th>Remarks</th></tr></thead><tbody id="monHistTbody"></tbody></table>
+      <table><thead><tr><th>Date</th><th>Time</th><th class="num">Start</th><th class="num">Add</th><th class="num">Price</th><th class="num">Used</th><th class="num">End</th><th>By</th><th>Remarks</th><th></th></tr></thead><tbody id="monHistTbody"></tbody></table>
       <div id="monHistEmpty" class="empty">Pumili ng item para makita ang log.</div>
+    </div>
+    <div class="card" id="monLogEditCard" style="display:none;border:2px solid var(--warn);">
+      <h2>Edit Log Entry</h2>
+      <p class="sub">Babaguhin lang ang Add/Used/Price/Remarks. Ang Start ay hindi pwedeng baguhin dito (galing ito sa End ng naunang entry) — kung may mga entry PAGKATAPOS nito, awtomatiko ring maa-adjust ang kanilang Start/End para tuloy-tuloy pa rin ang kwenta.</p>
+      <div class="row">
+        <div><label>Petsa / Oras (hindi na-eedit)</label><input id="monLogEditDT" readonly></div>
+        <div><label>Start (<span id="monLogEditUnit1"></span>) — hindi na-eedit</label><input id="monLogEditStart" readonly style="background:var(--gold-light);font-weight:700;"></div>
+      </div>
+      <div class="row">
+        <div><label>Add (<span id="monLogEditUnit2"></span>)</label><input id="monLogEditAdd" type="number" min="0" step="any" oninput="recalcMonLogEditEnd()"></div>
+        <div><label>Used (<span id="monLogEditUnit3"></span>)</label><input id="monLogEditUsed" type="number" min="0" step="any" oninput="recalcMonLogEditEnd()"></div>
+      </div>
+      <div class="row">
+        <div><label>Price paid (₱)</label><input id="monLogEditPrice" type="number" min="0" step="any" placeholder="Optional"></div>
+        <div><label>Remarks</label><input id="monLogEditRemarks" placeholder="Optional"></div>
+      </div>
+      <div class="totals-bar" style="margin-top:10px;">
+        <div class="box net"><div class="amt" id="monLogEditEndPreview">—</div><div class="lbl">Bagong End</div></div>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <button class="btn-primary" onclick="saveMonLogEdit()">Save Changes</button>
+        <button class="btn-ghost" onclick="cancelMonLogEdit()">Cancel</button>
+      </div>
+      <div class="status-line" id="monLogEditStatus"></div>
     </div>
   </div>
 
@@ -2332,7 +2356,7 @@ function loadMonHistory(){
   if(!id){ tbody.innerHTML=''; empty.style.display='block'; return; }
   bref('monLog/'+id).orderByChild('timestamp').once('value').then(snap=>{
     const rows = [];
-    snap.forEach(ch=>rows.push(ch.val()));
+    snap.forEach(ch=>rows.push({key: ch.key, ...ch.val()}));
     rows.reverse();
     empty.style.display = rows.length?'none':'block';
     tbody.innerHTML = rows.map(r=>
@@ -2340,8 +2364,92 @@ function loadMonHistory(){
         <td class="num">${fmt(r.start)}</td><td class="num">${fmt(r.add)}${r.addUnit?' ('+escapeHtml(r.addUnit)+')':''}</td>
         <td class="num">${r.addPrice!=null?peso(r.addPrice):'—'}</td><td class="num">${fmt(r.used)}</td>
         <td class="num">${fmt(r.end)}</td><td>${escapeHtml(r.loggedByName||'')}</td>
-        <td>${escapeHtml(r.remarks||'')}</td></tr>`
+        <td>${escapeHtml(r.remarks||'')}</td>
+        <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="openMonLogEdit('${id}','${r.key}')">Edit</button></td></tr>`
     ).join('');
+  });
+}
+
+/* ---------- MONITORING LOG EDIT (Owner-only, cascading recompute) ----------
+   A log entry's Start always equals the End of the entry right before it
+   (by timestamp) — that's the whole point of the running balance. So fixing
+   one entry's Add/Used isn't just one write: every LATER entry's Start/End
+   must shift too, or the chain goes out of sync with reality. Start itself
+   is never editable here — only Add/Used/Price/Remarks — to keep "what
+   caused this End" traceable to an actual correction, not a silent rewrite
+   of the balance itself. */
+let monLogEditState = null;
+function openMonLogEdit(itemId, key){
+  bref('monLog/'+itemId+'/'+key).once('value').then(snap=>{
+    const r = snap.val();
+    if(!r){ toast('Hindi na mahanap ang entry na ito — baka na-delete o na-refresh ang listahan.'); return; }
+    monLogEditState = {itemId, key};
+    const unit = (monItems[itemId]||{}).unit || '';
+    document.getElementById('monLogEditDT').value = (r.date||'')+' '+(r.time||'');
+    document.getElementById('monLogEditUnit1').textContent = unit;
+    document.getElementById('monLogEditUnit2').textContent = unit;
+    document.getElementById('monLogEditUnit3').textContent = unit;
+    document.getElementById('monLogEditStart').value = r.start;
+    document.getElementById('monLogEditAdd').value = r.add;
+    document.getElementById('monLogEditUsed').value = r.used;
+    document.getElementById('monLogEditPrice').value = (r.addPrice!=null ? r.addPrice : '');
+    document.getElementById('monLogEditRemarks').value = r.remarks || '';
+    document.getElementById('monLogEditStatus').textContent = '';
+    recalcMonLogEditEnd();
+    const card = document.getElementById('monLogEditCard');
+    card.style.display = 'block';
+    card.scrollIntoView({behavior:'smooth', block:'start'});
+  });
+}
+function recalcMonLogEditEnd(){
+  const start = Number(document.getElementById('monLogEditStart').value)||0;
+  const add = Number(document.getElementById('monLogEditAdd').value)||0;
+  const used = Number(document.getElementById('monLogEditUsed').value)||0;
+  document.getElementById('monLogEditEndPreview').textContent = fmt(start+add-used);
+}
+function cancelMonLogEdit(){
+  monLogEditState = null;
+  document.getElementById('monLogEditCard').style.display = 'none';
+}
+function saveMonLogEdit(){
+  const st = monLogEditState; if(!st) return;
+  const add = Number(document.getElementById('monLogEditAdd').value)||0;
+  const used = Number(document.getElementById('monLogEditUsed').value)||0;
+  const priceVal = document.getElementById('monLogEditPrice').value;
+  const remarks = document.getElementById('monLogEditRemarks').value.trim();
+  const statusEl = document.getElementById('monLogEditStatus');
+  statusEl.style.color = 'var(--muted)'; statusEl.textContent = 'Saving…';
+  bref('monLog/'+st.itemId).once('value').then(snap=>{
+    const all = [];
+    snap.forEach(ch=>all.push({key: ch.key, ...ch.val()}));
+    all.sort((a,b)=>(a.timestamp||0)-(b.timestamp||0));
+    const idx = all.findIndex(r=>r.key===st.key);
+    if(idx===-1) throw new Error('Entry not found — baka na-delete na habang ina-edit mo.');
+    const updates = {};
+    let runningEnd, laterCount = 0;
+    for(let i=idx;i<all.length;i++){
+      const row = all[i];
+      const start = (i===idx) ? (Number(row.start)||0) : runningEnd;
+      const rowAdd = (i===idx) ? add : (Number(row.add)||0);
+      const rowUsed = (i===idx) ? used : (Number(row.used)||0);
+      const end = start + rowAdd - rowUsed;
+      updates[row.key+'/start'] = start;
+      updates[row.key+'/add'] = rowAdd;
+      updates[row.key+'/used'] = rowUsed;
+      updates[row.key+'/end'] = end;
+      runningEnd = end;
+      if(i>idx) laterCount++;
+    }
+    updates[st.key+'/addPrice'] = (priceVal!=='') ? Number(priceVal) : null;
+    updates[st.key+'/remarks'] = remarks || null;
+    return bref('monLog/'+st.itemId).update(updates).then(()=>laterCount);
+  }).then(laterCount=>{
+    toast('Na-save' + (laterCount ? ' — ' + laterCount + ' sumunod na entry din na-adjust' : ''));
+    cancelMonLogEdit();
+    loadMonHistory();
+  }).catch(e=>{
+    statusEl.style.color = 'var(--danger)';
+    statusEl.textContent = 'Error: ' + e.message;
   });
 }
 
@@ -3095,12 +3203,15 @@ function tryLogin(){
     document.getElementById('mainFlow').style.display='block';
     document.getElementById('crewNameLabel').textContent = currentCrew.name;
     document.getElementById('crewShiftLabel').textContent = currentCrew.shift + (monOnlyMode ? ' · Monitoring Sheet lang' : '');
-    // Monitoring-only shortcut: hide Checkpoint/Waste so the screen is just
-    // the Monitoring Sheet form. Count/Variance/Result cards need no extra
-    // handling — they only ever show via the Checkpoint flow, which is
-    // unreachable here.
+    // Fully separate the two entry points (Norman's request, Dec 23 2026):
+    // the Monitoring Sheet shortcut shows ONLY its own form; regular Crew
+    // Count shows Checkpoint/Waste and no longer shows Monitoring Sheet at
+    // all — no more duplication between the two. Count/Variance/Result
+    // cards need no extra handling — they only ever show via the Checkpoint
+    // flow, which is unreachable in monOnlyMode anyway.
     document.getElementById('checkpointCard').style.display = monOnlyMode ? 'none' : '';
     document.getElementById('wasteLogCard').style.display = monOnlyMode ? 'none' : '';
+    document.getElementById('monSheetCard').style.display = monOnlyMode ? '' : 'none';
     renderCheckpoints();
   } else if(pinBuffer.length===4){
     hintEl.style.color = 'var(--danger)';
