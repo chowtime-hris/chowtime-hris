@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261223-152000 -->
+<!-- BUILD:20261223-163000 -->
 </head>
 <body>
 
@@ -1744,6 +1744,7 @@ function renderMonitoring(main){
       `).join('') : `<tr><td colspan="3" class="empty">No monitoring items yet.</td></tr>`}
       </tbody>
     </table></div>
+    ${!itemKeys.length ? `<button class="btn ghost" id="loadMonStarterBtn" style="margin-top:8px">+ Load Starter Items (Rice, Oil, Carrots, Cabbage)</button>` : ''}
   </div>
   `}
 
@@ -1799,6 +1800,17 @@ function renderMonitoring(main){
         DB.ref('chowtimeProduction/monItems/'+b.dataset.id).remove();
       };
     });
+    const starterBtn = document.getElementById('loadMonStarterBtn');
+    if(starterBtn) starterBtn.onclick = ()=>{
+      // Same 4 starting items as the original paper "Chowtime Monitoring
+      // Sheets" PDF — only offered while the list is still empty.
+      const starters = [
+        {name:'Rice', unit:'kg'}, {name:'Oil', unit:'L'},
+        {name:'Carrots', unit:'kg'}, {name:'Cabbage', unit:'kg'}
+      ];
+      Promise.all(starters.map(s=>DB.ref('chowtimeProduction/monItems').push()
+        .set(Object.assign({createdAt: Date.now()}, s))));
+    };
   }
 
   document.getElementById('monSelInp').onchange = e=>{ monSelItem = e.target.value||null; renderMonitoring(main); };
