@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261217-131500 -->
+<!-- BUILD:20261223-152000 -->
 </head>
 <body>
 
@@ -555,7 +555,9 @@ let state = {
   prodPaidStatus: {}, // cutoffKey -> { staffId: 'paid'|'unpaid' } — bookkeeping only, set by the Payroll tab's Status dropdown
   holidays: {},       // dateISO -> 'RH' (Regular Holiday) | 'SH' (Special Holiday) — set in Settings
   holidaySettings: {rh:2.0, sh:1.3}, // total-pay multipliers when worked, e.g. rh:2.0 = 200% — adjustable in Settings
-  incentives: {}      // cutoffKey -> { staffId: {amount, type, notes} } — set in the Incentives tab
+  incentives: {},      // cutoffKey -> { staffId: {amount, type, notes} } — set in the Incentives tab
+  monItems: {},        // id -> {name, unit} — raw-material catalog for the Monitoring Sheet (Rice/Oil/Carrots-type), separate from the finished-product skus above
+  monLog: {}           // itemId -> pushId -> {date,time,start,add,addUnit,addPrice,used,end,remarks,loggedBy,timestamp}
 };
 // Seeded before anything renders, so the batch rows know from the first paint
 // which items are counted in packs.
@@ -646,7 +648,7 @@ function initFirebase(cfgStr, fromSaved){
     // fresh/empty cloud database never wipes out data that only ever lived on this device.
     DB.ref('chowtimeProduction').once('value').then(snap=>{
       const cloud = snap.val() || {};
-      const sections = ['staff','products','production','skus','materials','sideJobs','ledger','deductions','prodPayrollLog','prodPaidStatus','holidays','holidaySettings','incentives'];
+      const sections = ['staff','products','production','skus','materials','sideJobs','ledger','deductions','prodPayrollLog','prodPaidStatus','holidays','holidaySettings','incentives','monItems','monLog'];
       const updates = {};
       sections.forEach(key=>{
         const cloudHas = cloud[key] && Object.keys(cloud[key]).length>0;
@@ -672,6 +674,8 @@ function initFirebase(cfgStr, fromSaved){
           state.holidays = v.holidays || {};
           state.holidaySettings = v.holidaySettings || {rh:2.0, sh:1.3};
           state.incentives = v.incentives || {};
+          state.monItems = v.monItems || {};
+          state.monLog = v.monLog || {};
           persistLocalState();
           // A cloud change fires on every write — including this device's own
           // save — and a full redraw rebuilds every input and checkbox from
@@ -796,6 +800,7 @@ const ALL_TABS = [
   {tab:'log', label:'Production Log', icon:'📋'},
   {tab:'staff', label:'Staff & Rates', icon:'👥'},
   {tab:'materials', label:'Materials & Side Jobs', icon:'📦'},
+  {tab:'monitoring', label:'Monitoring Sheet', icon:'📋'},
   {tab:'loans', label:'Deductions', icon:'🏦'},
   {tab:'payroll', label:'Payroll', icon:'💰'},
   {tab:'incentives', label:'Incentives', icon:'🌟'},
@@ -803,7 +808,7 @@ const ALL_TABS = [
   {tab:'thirteenth', label:'13th Month Pay', icon:'🎁'},
   {tab:'settings', label:'Settings', icon:'⚙️'}
 ];
-const SUPERVISOR_ALLOWED_TABS = ['entry','log'];
+const SUPERVISOR_ALLOWED_TABS = ['entry','log','monitoring'];
 const VISIBLE_TABS = SUPERVISOR_MODE ? ALL_TABS.filter(t=>SUPERVISOR_ALLOWED_TABS.includes(t.tab)) : ALL_TABS;
 let activeTab = SUPERVISOR_MODE ? 'entry' : 'dashboard';
 function renderNav(){
@@ -903,6 +908,7 @@ function render(){
   if(activeTab==='log') renderLog(main);
   if(activeTab==='staff') renderStaff(main);
   if(activeTab==='materials') renderMaterials(main);
+  if(activeTab==='monitoring') renderMonitoring(main);
   if(activeTab==='loans') renderLoans(main);
   if(activeTab==='payroll') renderProdPayroll(main);
   if(activeTab==='incentives') renderIncentives(main);
@@ -1697,6 +1703,142 @@ function renderStaff(main){
   });
 }
 
+/* ---------- MONITORING SHEET (Rice/Oil/Carrots-type raw materials) ---------- */
+// Separate from the SKU/materials-pull-out tab above: this is a running
+// Start/Add/Used/End ledger per raw-material item, digitising the paper
+// "Chowtime Monitoring Sheets" Norman used before. Lives under its own
+// chowtimeProduction/monItems + monLog tree so it never touches skus/materials.
+let monSelItem = null;
+function monLastEntry(itemId){
+  const log = state.monLog[itemId] || {};
+  const rows = Object.values(log);
+  if(!rows.length) return null;
+  rows.sort((a,b)=>(a.timestamp||0)-(b.timestamp||0));
+  return rows[rows.length-1];
+}
+function renderMonitoring(main){
+  const items = state.monItems || {};
+  const itemKeys = Object.keys(items).sort((a,b)=>String(items[a].name||'').localeCompare(String(items[b].name||'')));
+  if(monSelItem && !items[monSelItem]) monSelItem = null;
+  const sel = monSelItem;
+  const it = sel ? items[sel] : null;
+  const lastEnd = sel ? (monLastEntry(sel) ? Number(monLastEntry(sel).end)||0 : 0) : 0;
+  const recent = sel ? Object.entries(state.monLog[sel]||{}).map(([id,r])=>r).sort((a,b)=>(b.timestamp||0)-(a.timestamp||0)).slice(0,5) : [];
+
+  main.innerHTML = `
+  ${SUPERVISOR_MODE ? '' : `
+  <div class="card">
+    <h2>Monitoring Items</h2>
+    <div class="msg info">Mga raw material na gusto mong ma-trace dito (hal. Rice, Oil, Carrots, Cabbage) — hiwalay ito sa Materials &amp; Side Jobs sa itaas, na para sa SKU pull-out value.</div>
+    <div class="row">
+      <div><label>Item name</label><input id="monItemNameInp" placeholder="e.g. Rice"></div>
+      <div><label>Unit</label><input id="monItemUnitInp" placeholder="e.g. kg, L, pcs" style="width:100px"></div>
+      <button class="btn gold" id="addMonItemBtn" style="align-self:flex-end">+ Add Item</button>
+    </div>
+    <div class="table-wrap" style="margin-top:10px"><table>
+      <thead><tr><th>Item</th><th>Unit</th><th></th></tr></thead>
+      <tbody>
+      ${itemKeys.length ? itemKeys.map(id=>`
+        <tr><td>${items[id].name}</td><td>${items[id].unit||''}</td>
+          <td><button class="btn ghost monDelItemBtn" data-id="${id}">Delete</button></td></tr>
+      `).join('') : `<tr><td colspan="3" class="empty">No monitoring items yet.</td></tr>`}
+      </tbody>
+    </table></div>
+  </div>
+  `}
+
+  <div class="card">
+    <h2>Log an Entry</h2>
+    <div class="row"><div><label>Item</label>
+      <select id="monSelInp"><option value="">Select item…</option>
+        ${itemKeys.map(id=>`<option value="${id}" ${id===sel?'selected':''}>${items[id].name}</option>`).join('')}
+      </select>
+    </div></div>
+    ${!itemKeys.length ? `<div class="msg info" style="margin-top:10px">Wala pang item — ${SUPERVISOR_MODE?'hintayin munang idagdag ni Owner.':'idagdag muna sa itaas.'}</div>` : ''}
+    ${sel ? `
+    <div class="row" style="margin-top:10px">
+      <div><label>Start (${it.unit||''})</label><input id="monStartInp" type="number" value="${lastEnd}" readonly style="background:#f3e9f7;font-weight:800"></div>
+      <div><label>Used (${it.unit||''})</label><input id="monUsedInp" type="number" min="0" step="any" placeholder="0"></div>
+    </div>
+    <div class="row">
+      <div><label>Add / bagong dating (${it.unit||''})</label><input id="monAddInp" type="number" min="0" step="any" placeholder="0"></div>
+      <div><label>Price paid (₱)</label><input id="monPriceInp" type="number" min="0" step="any" placeholder="Optional"></div>
+    </div>
+    <div class="row">
+      <div><label>Paano dumating (optional, hal. "2 sacks")</label><input id="monAddNoteInp" placeholder="Optional"></div>
+      <div><label>Remarks</label><input id="monRemarksInp" placeholder="Optional"></div>
+    </div>
+    <div class="msg info" style="margin-top:8px">End (matitira): <strong id="monEndPreviewInp">${fmt(lastEnd)}</strong> ${it.unit||''}</div>
+    <div class="foot-actions"><button class="btn gold" id="saveMonBtn">+ Save Entry</button></div>
+    <div class="table-wrap" style="margin-top:14px"><table>
+      <thead><tr><th>Date</th><th>Time</th><th>Start</th><th>Add</th><th>Price</th><th>Used</th><th>End</th><th>By</th><th>Remarks</th></tr></thead>
+      <tbody>
+      ${recent.length ? recent.map(r=>`
+        <tr><td>${r.date||''}</td><td>${r.time||''}</td><td>${fmt(r.start)}</td>
+          <td>${fmt(r.add)}${r.addUnit?' ('+r.addUnit+')':''}</td>
+          <td>${r.addPrice!=null?'₱'+fmt(r.addPrice):'—'}</td><td>${fmt(r.used)}</td>
+          <td>${fmt(r.end)}</td><td>${r.loggedBy||''}</td><td>${r.remarks||''}</td></tr>
+      `).join('') : `<tr><td colspan="9" class="empty">Wala pang entry.</td></tr>`}
+      </tbody>
+    </table></div>
+    ` : ''}
+  </div>
+  `;
+
+  if(!SUPERVISOR_MODE){
+    document.getElementById('addMonItemBtn').onclick = ()=>{
+      const name = document.getElementById('monItemNameInp').value.trim();
+      const unit = document.getElementById('monItemUnitInp').value.trim();
+      if(!name){ alert('Enter an item name'); return; }
+      DB.ref('chowtimeProduction/monItems').push().set({name, unit, createdAt: Date.now()})
+        .then(()=>{ /* live listener re-renders via state.monItems */ });
+    };
+    document.querySelectorAll('.monDelItemBtn').forEach(b=>{
+      b.onclick = ()=>{
+        if(!confirm('Delete this monitoring item? Its past log stays on record.')) return;
+        DB.ref('chowtimeProduction/monItems/'+b.dataset.id).remove();
+      };
+    });
+  }
+
+  document.getElementById('monSelInp').onchange = e=>{ monSelItem = e.target.value||null; renderMonitoring(main); };
+
+  if(sel){
+    const recalc = ()=>{
+      const start = Number(document.getElementById('monStartInp').value)||0;
+      const add = Number(document.getElementById('monAddInp').value)||0;
+      const used = Number(document.getElementById('monUsedInp').value)||0;
+      document.getElementById('monEndPreviewInp').textContent = fmt(start+add-used);
+    };
+    document.getElementById('monAddInp').oninput = recalc;
+    document.getElementById('monUsedInp').oninput = recalc;
+    document.getElementById('saveMonBtn').onclick = ()=>{
+      const start = Number(document.getElementById('monStartInp').value)||0;
+      const add = Number(document.getElementById('monAddInp').value)||0;
+      const used = Number(document.getElementById('monUsedInp').value)||0;
+      const price = document.getElementById('monPriceInp').value;
+      const addNote = document.getElementById('monAddNoteInp').value.trim();
+      const remarks = document.getElementById('monRemarksInp').value.trim();
+      if(!add && !used){ alert('Maglagay ng Add o Used bago mag-save'); return; }
+      const now = new Date();
+      const btn = document.getElementById('saveMonBtn');
+      btn.disabled = true;
+      DB.ref('chowtimeProduction/monLog/'+sel).push().set({
+        date: todayISO(), time: now.toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'}),
+        start, add, addUnit: addNote||null, addPrice: price!==''?Number(price):null,
+        used, end: start+add-used, remarks: remarks||null,
+        loggedBy: window.CT_USER_EMAIL||(SUPERVISOR_MODE?'Supervisor':'Owner'), timestamp: Date.now()
+      }).then(()=>{
+        btn.disabled = false;
+        renderMonitoring(main);
+      }).catch(e=>{
+        alert('Save failed: '+e.message);
+        btn.disabled = false;
+      });
+    };
+  }
+}
+
 /* ---------- MATERIALS & SIDE JOBS ---------- */
 let matCutoff = cutoffKeyFor(todayISO());
 function renderMaterials(main){
@@ -2214,9 +2356,12 @@ function renderEmailAllStep(ck){
       <button class="btn ghost" id="emailAllStopBtn">✖ Stop</button>
     </div>
   </div>`;
-  document.getElementById('emailAllSendBtn').onclick = async()=>{
+  document.getElementById('emailAllSendBtn').onclick = async(ev)=>{
+    const btn = ev.currentTarget;
+    if(btn.disabled) return;         // a fast double-tap must not bump the
+    btn.disabled = true;             // Confirm round twice or open 2 drafts
     const addr = (document.getElementById('emailAllAddr').value||'').trim();
-    if(!addr){ alert(`Walang email para kay ${s.name}. Lagyan muna o i-Skip.`); return; }
+    if(!addr){ alert(`Walang email para kay ${s.name}. Lagyan muna o i-Skip.`); btn.disabled=false; return; }
     const d = computePayslip(s.id, ck, 0, 0, 0);
     const {subject, body} = buildPayslipEmailLines(ck, d);
     const link = await writePayslipConfirmAndGetLink(s.id, s.name, ck, body);
@@ -2224,7 +2369,7 @@ function renderEmailAllStep(ck){
     window.location.href = `mailto:${encodeURIComponent(addr)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullBody)}`;
     prodEmailQueueStats.sent++;
     prodEmailQueueIdx++;
-    renderEmailAllStep(ck);
+    renderEmailAllStep(ck);          // replaces this button entirely
   };
   document.getElementById('emailAllSkipBtn').onclick = ()=>{
     prodEmailQueueStats.skipped++;
@@ -2675,15 +2820,19 @@ function renderPayslip(main){
       <div id="feedStatus" class="msg info no-print" style="display:none;margin-top:10px"></div>
     </div>`;
 
-    document.getElementById('emailBtn').onclick = async()=>{
+    document.getElementById('emailBtn').onclick = async(ev)=>{
+      const btn = ev.currentTarget;
+      if(btn.disabled) return;
       if(!s.email){
         alert(`No email on file for ${s.name}. Add one in the Staff & Rates tab (tap "Edit" next to their name), then try again.`);
         return;
       }
+      btn.disabled = true;
       const {subject, body} = buildPayslipEmailLines(ck, d);
       const link = await writePayslipConfirmAndGetLink(sid, s.name, ck, body);
       const fullBody = body + payslipEmailFooter(link);
       window.location.href = `mailto:${encodeURIComponent(s.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullBody)}`;
+      setTimeout(()=>{ btn.disabled = false; }, 1500); // re-enable — they may need to resend later
     };
 
     document.getElementById('pushFeedBtn').onclick = ()=>{

@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261122-080500 -->
+<!-- BUILD:20261223-152000 -->
 </head>
 <body>
 
@@ -344,7 +344,7 @@
       <h2>Count — <span id="activeCheckpointLabel"></span></h2>
       <p class="sub">For each item: check the POS stock number, then physically count the freezer/chiller.</p>
       <div id="itemsList"></div>
-      <button class="btn-primary" style="margin-top:16px;" onclick="submitCount()">Submit Count</button>
+      <button class="btn-primary" id="submitCountBtn" style="margin-top:16px;" onclick="submitCount()">Submit Count</button>
       <div class="status-line" id="countStatusLine"></div>
     </div>
 
@@ -384,8 +384,36 @@
         <option value="other">Other</option>
       </select>
       <textarea id="wasteNote" placeholder="Optional note" style="font-family:inherit;min-height:50px;margin-top:8px;"></textarea>
-      <button class="btn-gold" style="margin-top:10px;width:100%;" onclick="logWaste()">+ Log Waste Entry</button>
+      <button class="btn-gold" id="logWasteBtn" style="margin-top:10px;width:100%;" onclick="logWaste()">+ Log Waste Entry</button>
       <div id="wasteLogToday" style="margin-top:14px;"></div>
+    </div>
+
+    <div class="card">
+      <h2>📋 Monitoring Sheet</h2>
+      <p class="sub">Para sa Rice, Oil, Carrots, Cabbage at iba pang item na gusto ni Owner ma-trace — i-log ang bagong dating at nagamit, para awtomatikong makwenta ang natitira.</p>
+      <label>Item</label>
+      <select id="monItemSelect" onchange="onMonItemChange()"><option value="">Select item…</option></select>
+      <div id="monNoItemsHint" class="hint" style="display:none;">Wala pang item dito — i-add muna ito ni Owner sa Setup.</div>
+      <div id="monFormWrap" style="display:none;">
+        <div class="row" style="margin-top:10px;">
+          <div><label>Start (<span id="monUnitLbl1"></span>)</label><input id="monStart" type="number" step="any" readonly style="background:var(--gold-light);font-weight:700;"></div>
+          <div><label>Used (<span id="monUnitLbl2"></span>)</label><input id="monUsed" type="number" min="0" step="any" placeholder="0" oninput="recalcMonEnd()"></div>
+        </div>
+        <div class="row">
+          <div><label>Add / bagong dating (<span id="monUnitLbl3"></span>)</label><input id="monAdd" type="number" min="0" step="any" placeholder="0" oninput="recalcMonEnd()"></div>
+          <div><label>Price paid (₱, kung may dating)</label><input id="monPrice" type="number" min="0" step="any" placeholder="Optional"></div>
+        </div>
+        <label>Paano dumating (optional note — hal. "2 sacks", "1 drum")</label>
+        <input id="monAddNote" placeholder="Optional">
+        <label>Remarks</label>
+        <input id="monRemarks" placeholder="Optional">
+        <div class="totals-bar" style="margin-top:10px;">
+          <div class="box net"><div class="amt" id="monEndPreview">—</div><div class="lbl">End (matitira)</div></div>
+        </div>
+        <button class="btn-primary" id="monSubmitBtn" style="margin-top:10px;width:100%;" onclick="submitMonEntry()">+ Save Entry</button>
+        <div class="status-line" id="monStatusLine"></div>
+        <div id="monRecentLog" style="margin-top:14px;"></div>
+      </div>
     </div>
   </div>
 </main>
@@ -397,6 +425,7 @@
     <div class="tab active" data-tab="setup" onclick="switchOwnerTab('setup')">Setup</div>
     <div class="tab" data-tab="daily" onclick="switchOwnerTab('daily')">Daily Audit</div>
     <div class="tab" data-tab="history" onclick="switchOwnerTab('history')">Charge Ledger</div>
+    <div class="tab" data-tab="monitoring" onclick="switchOwnerTab('monitoring')">📋 Monitoring</div>
   </div>
 
   <div id="ownerTab-setup">
@@ -583,6 +612,28 @@
       <h2>By Item</h2>
       <table><thead><tr><th>Item</th><th class="num">Total Shortage Charge</th><th class="num">Times Flagged</th></tr></thead><tbody id="histItemTbody"></tbody></table>
       <div id="histItemEmpty" class="empty" style="display:none;">No data for this range yet.</div>
+    </div>
+  </div>
+
+  <div id="ownerTab-monitoring" style="display:none;">
+    <div class="card">
+      <h2>Monitoring Items</h2>
+      <p class="sub">Mga item na gusto mong ma-trace ng Rice/Oil/Carrots-type na Monitoring Sheet (hiwalay ito sa Freezer Item Catalog). Ang Unit dito ang gagamitin para sa Start/Used/End — hal. "kg" para sa Rice, "L" para sa Oil.</p>
+      <div class="row">
+        <div><label>Item name</label><input id="monItemName" placeholder="e.g. Rice"></div>
+        <div><label>Unit</label><input id="monItemUnit" placeholder="e.g. kg, L, pcs"></div>
+        <div style="flex:0 0 auto;"><button class="btn-primary" id="addMonItemBtn" style="width:auto;" onclick="addMonItem()">+ Add Item</button></div>
+        <div style="flex:0 0 auto;display:none;" id="cancelEditMonItemWrap"><button class="btn-ghost" style="width:auto;" onclick="cancelEditMonItem()">Cancel Edit</button></div>
+      </div>
+      <table><thead><tr><th>Item</th><th>Unit</th><th></th></tr></thead><tbody id="monItemsTbody"></tbody></table>
+      <div id="monItemsEmpty" class="empty">No monitoring items yet.</div>
+    </div>
+    <div class="card">
+      <h2>Monitoring Log</h2>
+      <p class="sub">Running history ng Start/Add/Used/End per item — ito ang ipinasok ng crew sa kanilang screen.</p>
+      <select id="monHistItemSelect" onchange="loadMonHistory()" style="margin-bottom:10px;"><option value="">Select item…</option></select>
+      <table><thead><tr><th>Date</th><th>Time</th><th class="num">Start</th><th class="num">Add</th><th class="num">Price</th><th class="num">Used</th><th class="num">End</th><th>By</th><th>Remarks</th></tr></thead><tbody id="monHistTbody"></tbody></table>
+      <div id="monHistEmpty" class="empty">Pumili ng item para makita ang log.</div>
     </div>
   </div>
 
@@ -964,6 +1015,7 @@ function enterCrew(){
   buildPinpad();
   populateCrewSelect();
   refreshTodayStatus();
+  loadMonItemsForCrew();
 }
 function populateCrewSelect(){
   const sel = document.getElementById('crewSelect');
@@ -1615,6 +1667,7 @@ function finalizeAudit(values, auditorName, plan){
 function enterOwner(){
   showMain('mainOwner');
   loadItemsTable();
+  loadMonItemsTable();
   loadCrewTable();
   loadCopyFromBranchOptions();
   loadLastResetInfo();
@@ -1642,7 +1695,7 @@ function checkOwnerPin(){
 /* ---------- OWNER: SETUP TAB ---------- */
 function switchOwnerTab(name){
   document.querySelectorAll('#mainOwner .tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===name));
-  ['setup','daily','history'].forEach(t=>{
+  ['setup','daily','history','monitoring'].forEach(t=>{
     document.getElementById('ownerTab-'+t).style.display = (t===name)?'block':'none';
   });
   if(name==='setup') renderPosLinkPanel();
@@ -2170,6 +2223,90 @@ function deleteItem(id){
 }
 function restoreItem(id){
   bref('items/'+id+'/archived').set(false).then(()=>toast('Item restored'));
+}
+
+/* ---------- MONITORING SHEET (owner side) ---------- */
+let editingMonItemId = null;
+function loadMonItemsTable(){
+  bref('monItems').on('value', snap=>{
+    monItems = snap.val() || {};
+    populateMonItemSelect();
+    const tbody = document.getElementById('monItemsTbody');
+    if(!tbody) return;
+    const keys = Object.keys(monItems).sort((a,b)=>
+      String(monItems[a].name||'').localeCompare(String(monItems[b].name||'')));
+    document.getElementById('monItemsEmpty').style.display = keys.length?'none':'block';
+    tbody.innerHTML = keys.map(id=>{
+      const it = monItems[id];
+      return `<tr><td>${escapeHtml(it.name)}</td><td>${escapeHtml(it.unit||'')}</td>
+        <td class="item-actions">
+          <button class="btn-ghost" onclick="editMonItem('${id}')">Edit</button>
+          <button class="btn-danger" onclick="deleteMonItem('${id}')">Delete</button>
+        </td></tr>`;
+    }).join('');
+    const histSel = document.getElementById('monHistItemSelect');
+    if(histSel){
+      const prev = histSel.value;
+      histSel.innerHTML = '<option value="">Select item…</option>' +
+        keys.map(id=>`<option value="${id}">${escapeHtml(monItems[id].name)}</option>`).join('');
+      if(prev && monItems[prev]) histSel.value = prev;
+    }
+  });
+}
+function addMonItem(){
+  const name = document.getElementById('monItemName').value.trim();
+  const unit = document.getElementById('monItemUnit').value.trim();
+  if(!name){ toast('Enter an item name'); return; }
+  if(editingMonItemId){
+    bref('monItems/'+editingMonItemId).update({name, unit}).then(()=>{
+      toast('Item updated');
+      cancelEditMonItem();
+    });
+    return;
+  }
+  bref('monItems').push().set({name, unit, createdAt: Date.now()}).then(()=>{
+    document.getElementById('monItemName').value='';
+    document.getElementById('monItemUnit').value='';
+    toast('Item added');
+  });
+}
+function editMonItem(id){
+  const it = monItems[id]; if(!it) return;
+  editingMonItemId = id;
+  document.getElementById('monItemName').value = it.name||'';
+  document.getElementById('monItemUnit').value = it.unit||'';
+  document.getElementById('addMonItemBtn').textContent = 'Save Changes';
+  document.getElementById('cancelEditMonItemWrap').style.display = 'block';
+}
+function cancelEditMonItem(){
+  editingMonItemId = null;
+  document.getElementById('monItemName').value='';
+  document.getElementById('monItemUnit').value='';
+  document.getElementById('addMonItemBtn').textContent = '+ Add Item';
+  document.getElementById('cancelEditMonItemWrap').style.display = 'none';
+}
+function deleteMonItem(id){
+  if(!confirm('Delete this monitoring item? Its past log entries stay on record, but it won\'t show up as a choice for crew anymore.')) return;
+  bref('monItems/'+id).remove().then(()=>toast('Item deleted'));
+}
+function loadMonHistory(){
+  const id = document.getElementById('monHistItemSelect').value;
+  const tbody = document.getElementById('monHistTbody');
+  const empty = document.getElementById('monHistEmpty');
+  if(!id){ tbody.innerHTML=''; empty.style.display='block'; return; }
+  bref('monLog/'+id).orderByChild('timestamp').once('value').then(snap=>{
+    const rows = [];
+    snap.forEach(ch=>rows.push(ch.val()));
+    rows.reverse();
+    empty.style.display = rows.length?'none':'block';
+    tbody.innerHTML = rows.map(r=>
+      `<tr><td>${escapeHtml(r.date||'')}</td><td>${escapeHtml(r.time||'')}</td>
+        <td class="num">${fmt(r.start)}</td><td class="num">${fmt(r.add)}${r.addUnit?' ('+escapeHtml(r.addUnit)+')':''}</td>
+        <td class="num">${r.addPrice!=null?peso(r.addPrice):'—'}</td><td class="num">${fmt(r.used)}</td>
+        <td class="num">${fmt(r.end)}</td><td>${escapeHtml(r.loggedByName||'')}</td>
+        <td>${escapeHtml(r.remarks||'')}</td></tr>`
+    ).join('');
+  });
 }
 
 function loadCopyFromBranchOptions(){
@@ -3118,7 +3255,21 @@ function detectVarianceWarnings(id, rawVariance){
   return warnings;
 }
 
+function releaseSubmitLock(){
+  window._countSubmitBusy = false;
+  const btn = document.getElementById('submitCountBtn');
+  if(btn) btn.disabled = false;
+}
 function submitCount(){
+  // A fast double-tap must not fire two concurrent submits — the write
+  // itself is a safe upsert (same document either way), but a second tap
+  // mid-flight could still race the baseline update or show a confusing
+  // double toast. Released once this attempt actually lands on a card
+  // (variance warning or the final write settling) or is cancelled.
+  if(window._countSubmitBusy) return;
+  window._countSubmitBusy = true;
+  const btn = document.getElementById('submitCountBtn');
+  if(btn) btn.disabled = true;
   const statusEl = document.getElementById('countStatusLine');
   document.getElementById('varianceWarningCard').style.display = 'none';
   const posInputs = document.querySelectorAll('#itemsList input[data-field="pos"]');
@@ -3154,6 +3305,7 @@ function submitCount(){
     statusEl.style.color = 'var(--danger)';
     statusEl.textContent = `Not submitted — ALL items must be filled before you can submit. Missing: ${missingNames.join(', ')}`;
     toast('Fill up all items first');
+    releaseSubmitLock();
     return;
   }
   statusEl.textContent = 'Checking…'; statusEl.style.color = 'var(--muted)';
@@ -3172,6 +3324,9 @@ function submitCount(){
       if(reasons.length) flagged.push({id, rawVariance, reasons});
     });
     if(flagged.length){
+      // Control passes to the person now (Confirm-anyway or Go Back) — the
+      // lock is released so whichever they pick is a fresh, unlocked action.
+      releaseSubmitLock();
       showVarianceWarning(flagged, values, baselines, wasteMap);
     } else {
       finalizeSubmit(values, baselines, wasteMap);
@@ -3193,7 +3348,12 @@ function showVarianceWarning(flagged, values, baselines, wasteMap){
 function confirmSubmitAnyway(){
   document.getElementById('varianceWarningCard').style.display = 'none';
   const p = window._pendingSubmit;
-  if(p) finalizeSubmit(p.values, p.baselines, p.wasteMap);
+  if(!p) return;
+  if(window._countSubmitBusy) return;   // guards a fast double-tap here too
+  window._countSubmitBusy = true;
+  const btn = document.getElementById('submitCountBtn');
+  if(btn) btn.disabled = true;
+  finalizeSubmit(p.values, p.baselines, p.wasteMap);
 }
 // Cancelling after seeing the variance is a legitimate move — a miscount or a
 // mistyped digit deserves a second look. It is also the one way to work
@@ -3201,6 +3361,7 @@ function confirmSubmitAnyway(){
 // blocked; the earlier figures simply travel with the count.
 let _abandonedAttempts = [];
 function cancelPendingSubmit(){
+  releaseSubmitLock();
   document.getElementById('varianceWarningCard').style.display = 'none';
   const p = window._pendingSubmit;
   if(p && p.values){
@@ -3249,6 +3410,7 @@ function finalizeSubmit(values, baselines, wasteMap){
 
   bref('counts/'+todayStr()+'/'+activeCheckpoint).set(payload).then(()=>{
     clearTimeout(timeoutWarn);
+    releaseSubmitLock();
     toast('Count submitted');
     submittedCheckpoints[activeCheckpoint]=true;
     renderCheckpoints();
@@ -3263,6 +3425,7 @@ function finalizeSubmit(values, baselines, wasteMap){
     });
   }).catch(e=>{
     clearTimeout(timeoutWarn);
+    releaseSubmitLock();
     toast('Error: '+e.message);
     statusEl.style.color = '';
     statusEl.textContent = '✗ Not submitted — error: ' + e.message;
@@ -3291,6 +3454,13 @@ function logWaste(){
   const note = document.getElementById('wasteNote').value.trim();
   if(!itemId){ toast('No item selected'); return; }
   if(!qty||qty<=0){ toast('Enter a valid quantity'); return; }
+  // push() makes a new entry every time it's called, so a fast double-tap
+  // here (unlike the Submit Count above, which overwrites the same
+  // document) would log the SAME waste twice. Button disabled for the
+  // round trip, re-enabled on both success and failure so logging the
+  // next item isn't blocked by this one.
+  const btn = document.getElementById('logWasteBtn');
+  if(btn){ if(btn.disabled) return; btn.disabled = true; }
   bref('waste/'+todayStr()).push().set({
     itemId, itemName: items[itemId]?items[itemId].name:itemId, qty, reason, note,
     checkpoint: activeCheckpoint, loggedBy: currentCrew.id, loggedByName: currentCrew.name, timestamp: Date.now()
@@ -3298,6 +3468,10 @@ function logWaste(){
     toast('Waste logged');
     document.getElementById('wasteQty').value=''; document.getElementById('wasteNote').value='';
     renderWasteLogCrew();
+    if(btn) btn.disabled = false;
+  }).catch(e=>{
+    toast('Error: '+e.message);
+    if(btn) btn.disabled = false;
   });
 }
 function renderWasteLogCrew(){
@@ -3308,6 +3482,109 @@ function renderWasteLogCrew(){
     box.innerHTML = '<p class="sub" style="margin-bottom:8px;">Today\'s waste log:</p>' + entries.map(([id,w])=>
       `<div class="waste-item"><strong>${escapeHtml(w.itemName)}</strong> — ${w.qty} (${escapeHtml(w.reason)})<br><small>${escapeHtml(w.loggedByName)} · ${new Date(w.timestamp).toLocaleTimeString()}${w.note?' · '+escapeHtml(w.note):''}</small></div>`
     ).join('');
+  });
+}
+
+/* ---------- MONITORING SHEET (crew side) ---------- */
+// Separate catalog from the Freezer Item Catalog above — Rice/Oil/Carrots
+// type raw materials Owner wants traced, not the finished-product freezer
+// items. Kept as its own branches/<id>/monItems + branches/<id>/monLog/<itemId>
+// tree so it never collides with the existing `items` object.
+let monItems = {};
+function loadMonItemsForCrew(){
+  bref('monItems').on('value', snap=>{
+    monItems = snap.val() || {};
+    populateMonItemSelect();
+  });
+}
+function populateMonItemSelect(){
+  const sel = document.getElementById('monItemSelect');
+  if(!sel) return;
+  const keys = Object.keys(monItems).sort((a,b)=>
+    String(monItems[a].name||'').localeCompare(String(monItems[b].name||'')));
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">Select item…</option>' +
+    keys.map(id=>`<option value="${id}">${escapeHtml(monItems[id].name)}</option>`).join('');
+  document.getElementById('monNoItemsHint').style.display = keys.length?'none':'block';
+  if(prev && monItems[prev]){ sel.value = prev; } else { document.getElementById('monFormWrap').style.display='none'; }
+}
+function onMonItemChange(){
+  const id = document.getElementById('monItemSelect').value;
+  const wrap = document.getElementById('monFormWrap');
+  if(!id){ wrap.style.display='none'; return; }
+  const it = monItems[id] || {name:id, unit:''};
+  ['monUnitLbl1','monUnitLbl2','monUnitLbl3'].forEach(l=>document.getElementById(l).textContent = it.unit||'');
+  document.getElementById('monAdd').value='';
+  document.getElementById('monUsed').value='';
+  document.getElementById('monPrice').value='';
+  document.getElementById('monAddNote').value='';
+  document.getElementById('monRemarks').value='';
+  document.getElementById('monStatusLine').textContent='';
+  wrap.style.display='block';
+  // Start = the End of this item's last entry, whichever branch/shift logged
+  // it — this is a running balance, not a per-shift reset.
+  bref('monLog/'+id).orderByChild('timestamp').limitToLast(1).once('value').then(snap=>{
+    // Guard against a fast double-switch: if the crew picked a different
+    // item while this was in flight, this stale result must not overwrite
+    // the newer selection's Start.
+    if(document.getElementById('monItemSelect').value !== id) return;
+    let lastEnd = 0;
+    snap.forEach(ch=>{ lastEnd = Number(ch.val().end)||0; });
+    document.getElementById('monStart').value = lastEnd;
+    recalcMonEnd();
+  });
+  renderMonRecentLog(id);
+}
+function recalcMonEnd(){
+  const start = parseFloat(document.getElementById('monStart').value)||0;
+  const add = parseFloat(document.getElementById('monAdd').value)||0;
+  const used = parseFloat(document.getElementById('monUsed').value)||0;
+  document.getElementById('monEndPreview').textContent = fmt(start+add-used);
+}
+function renderMonRecentLog(id){
+  bref('monLog/'+id).orderByChild('timestamp').limitToLast(5).once('value').then(snap=>{
+    if(document.getElementById('monItemSelect').value !== id) return;
+    const rows = [];
+    snap.forEach(ch=>rows.push(ch.val()));
+    rows.reverse();
+    const box = document.getElementById('monRecentLog');
+    if(!rows.length){ box.innerHTML = '<p class="sub">Wala pang entry para sa item na ito.</p>'; return; }
+    box.innerHTML = '<p class="sub" style="margin-bottom:8px;">Huling mga entry:</p>' + rows.map(r=>
+      `<div class="waste-item"><strong>${fmt(r.end)}</strong> natitira — Used ${fmt(r.used)}${r.add?(' · +'+fmt(r.add)+' dating'):''}<br><small>${escapeHtml(r.loggedByName||'')} · ${r.date||''} ${r.time||''}${r.remarks?' · '+escapeHtml(r.remarks):''}</small></div>`
+    ).join('');
+  });
+}
+function submitMonEntry(){
+  const id = document.getElementById('monItemSelect').value;
+  if(!id){ toast('Pumili muna ng item'); return; }
+  const start = parseFloat(document.getElementById('monStart').value)||0;
+  const add = parseFloat(document.getElementById('monAdd').value)||0;
+  const price = document.getElementById('monPrice').value;
+  const addNote = document.getElementById('monAddNote').value.trim();
+  const used = parseFloat(document.getElementById('monUsed').value)||0;
+  const remarks = document.getElementById('monRemarks').value.trim();
+  if(!add && !used){ toast('Maglagay ng Add o Used bago mag-save'); return; }
+  const end = start+add-used;
+  const now = new Date();
+  const btn = document.getElementById('monSubmitBtn');
+  if(btn){ if(btn.disabled) return; btn.disabled = true; }
+  bref('monLog/'+id).push().set({
+    date: todayStr(), time: now.toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'}),
+    start, add, addUnit: addNote||null, addPrice: price!==''?parseFloat(price):null,
+    used, end, remarks: remarks||null,
+    loggedBy: currentCrew.id, loggedByName: currentCrew.name, timestamp: Date.now()
+  }).then(()=>{
+    toast('Naka-save ✓');
+    document.getElementById('monStart').value = end;
+    document.getElementById('monAdd').value=''; document.getElementById('monUsed').value='';
+    document.getElementById('monPrice').value=''; document.getElementById('monAddNote').value='';
+    document.getElementById('monRemarks').value='';
+    recalcMonEnd();
+    renderMonRecentLog(id);
+    if(btn) btn.disabled = false;
+  }).catch(e=>{
+    toast('Error: '+e.message);
+    if(btn) btn.disabled = false;
   });
 }
 
