@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261223-163000 -->
+<!-- BUILD:20261223-170000 -->
 </head>
 <body>
 
@@ -557,7 +557,8 @@ let state = {
   holidaySettings: {rh:2.0, sh:1.3}, // total-pay multipliers when worked, e.g. rh:2.0 = 200% — adjustable in Settings
   incentives: {},      // cutoffKey -> { staffId: {amount, type, notes} } — set in the Incentives tab
   monItems: {},        // id -> {name, unit} — raw-material catalog for the Monitoring Sheet (Rice/Oil/Carrots-type), separate from the finished-product skus above
-  monLog: {}           // itemId -> pushId -> {date,time,start,add,addUnit,addPrice,used,end,remarks,loggedBy,timestamp}
+  monLog: {},          // itemId -> pushId -> {date,time,start,add,addUnit,addPrice,used,end,remarks,loggedBy,timestamp}
+  supervisorPerms: {}  // tab -> true/false — which tabs the Supervisor/"Manager" login can see, set in Settings → Manager Access
 };
 // Seeded before anything renders, so the batch rows know from the first paint
 // which items are counted in packs.
@@ -648,7 +649,7 @@ function initFirebase(cfgStr, fromSaved){
     // fresh/empty cloud database never wipes out data that only ever lived on this device.
     DB.ref('chowtimeProduction').once('value').then(snap=>{
       const cloud = snap.val() || {};
-      const sections = ['staff','products','production','skus','materials','sideJobs','ledger','deductions','prodPayrollLog','prodPaidStatus','holidays','holidaySettings','incentives','monItems','monLog'];
+      const sections = ['staff','products','production','skus','materials','sideJobs','ledger','deductions','prodPayrollLog','prodPaidStatus','holidays','holidaySettings','incentives','monItems','monLog','supervisorPerms'];
       const updates = {};
       sections.forEach(key=>{
         const cloudHas = cloud[key] && Object.keys(cloud[key]).length>0;
@@ -676,6 +677,7 @@ function initFirebase(cfgStr, fromSaved){
           state.incentives = v.incentives || {};
           state.monItems = v.monItems || {};
           state.monLog = v.monLog || {};
+          state.supervisorPerms = v.supervisorPerms || {};
           persistLocalState();
           // A cloud change fires on every write — including this device's own
           // save — and a full redraw rebuilds every input and checkbox from
@@ -792,7 +794,7 @@ function allCutoffKeysWithData(){
 const SUPERVISOR_MODE = (window.CT_ROLE !== 'owner');
 if(SUPERVISOR_MODE){
   const hs = document.getElementById('headerSub');
-  if(hs) hs.textContent = 'Supervisor view — production entry only';
+  if(hs) hs.textContent = 'Supervisor view — access set by Owner';
 }
 const ALL_TABS = [
   {tab:'dashboard', label:'Dashboard', icon:'📊'},
@@ -808,12 +810,28 @@ const ALL_TABS = [
   {tab:'thirteenth', label:'13th Month Pay', icon:'🎁'},
   {tab:'settings', label:'Settings', icon:'⚙️'}
 ];
-const SUPERVISOR_ALLOWED_TABS = ['entry','log','monitoring'];
-const VISIBLE_TABS = SUPERVISOR_MODE ? ALL_TABS.filter(t=>SUPERVISOR_ALLOWED_TABS.includes(t.tab)) : ALL_TABS;
+// Supervisor ("Manager") tab access used to be a fixed 3-tab list. Owner can
+// now toggle this per tab in Settings → Manager Access (state.supervisorPerms),
+// so these two are read live instead of frozen at load time. DEFAULT_SUPERVISOR_TABS
+// is only the fallback while supervisorPerms hasn't been set up yet — it must
+// match what supervisors already had before this toggle existed, so nobody's
+// access silently changes just from installing this build. 'settings' is
+// never toggleable — a supervisor configuring their own access would defeat
+// the whole point.
+const DEFAULT_SUPERVISOR_TABS = ['entry','log','monitoring'];
+const SETTINGS_TOGGLEABLE_TABS = ['dashboard','entry','log','staff','materials','monitoring','loans','payroll','incentives','payslip','thirteenth'];
+function supervisorAllowedTabs(){
+  const perms = state.supervisorPerms;
+  if(!perms || !Object.keys(perms).length) return DEFAULT_SUPERVISOR_TABS;
+  return SETTINGS_TOGGLEABLE_TABS.filter(t=>!!perms[t]);
+}
+function visibleTabs(){
+  return SUPERVISOR_MODE ? ALL_TABS.filter(t=>supervisorAllowedTabs().includes(t.tab)) : ALL_TABS;
+}
 let activeTab = SUPERVISOR_MODE ? 'entry' : 'dashboard';
 function renderNav(){
   const nav = document.getElementById('tabs');
-  nav.innerHTML = VISIBLE_TABS.map(t=>`<button data-tab="${t.tab}" class="${t.tab===activeTab?'active':''}">${t.icon} ${t.label}</button>`).join('');
+  nav.innerHTML = visibleTabs().map(t=>`<button data-tab="${t.tab}" class="${t.tab===activeTab?'active':''}">${t.icon} ${t.label}</button>`).join('');
   if(typeof alignNavTop==='function') alignNavTop();
 }
 renderNav();
@@ -897,8 +915,8 @@ function restoreEntry(){
 function render(){
   _redrawPending = false;
   _entryDraft = snapshotEntry();
-  if(SUPERVISOR_MODE && !SUPERVISOR_ALLOWED_TABS.includes(activeTab)){
-    activeTab = 'entry';
+  if(SUPERVISOR_MODE && !supervisorAllowedTabs().includes(activeTab)){
+    activeTab = supervisorAllowedTabs()[0] || 'entry';
     renderNav();
   }
   const main = document.getElementById('main');
@@ -1744,7 +1762,7 @@ function renderMonitoring(main){
       `).join('') : `<tr><td colspan="3" class="empty">No monitoring items yet.</td></tr>`}
       </tbody>
     </table></div>
-    ${!itemKeys.length ? `<button class="btn ghost" id="loadMonStarterBtn" style="margin-top:8px">+ Load Starter Items (Rice, Oil, Carrots, Cabbage)</button>` : ''}
+    <button class="btn ghost" id="loadMonStarterBtn" style="margin-top:8px">+ Load Starter Items (Rice, Oil, Carrots, Cabbage)</button>
   </div>
   `}
 
@@ -1803,12 +1821,17 @@ function renderMonitoring(main){
     const starterBtn = document.getElementById('loadMonStarterBtn');
     if(starterBtn) starterBtn.onclick = ()=>{
       // Same 4 starting items as the original paper "Chowtime Monitoring
-      // Sheets" PDF — only offered while the list is still empty.
+      // Sheets" PDF — always offered (not just while empty), since a
+      // catalog may already have its own items (e.g. APF) and still want
+      // these 4 too. Skips any name already present so repeat taps are safe.
       const starters = [
         {name:'Rice', unit:'kg'}, {name:'Oil', unit:'L'},
         {name:'Carrots', unit:'kg'}, {name:'Cabbage', unit:'kg'}
       ];
-      Promise.all(starters.map(s=>DB.ref('chowtimeProduction/monItems').push()
+      const existingNames = Object.values(items).map(it=>String(it.name||'').trim().toLowerCase());
+      const toAdd = starters.filter(s=>!existingNames.includes(s.name.toLowerCase()));
+      if(!toAdd.length){ alert('Nasa listahan mo na ang apat na starter item'); return; }
+      Promise.all(toAdd.map(s=>DB.ref('chowtimeProduction/monItems').push()
         .set(Object.assign({createdAt: Date.now()}, s))));
     };
   }
@@ -3128,11 +3151,26 @@ function renderSettings(main){
   <div class="card">
     <h2>Accounts and access</h2>
     <div class="msg info">Everyone now uses the <b>same link</b>. What each person sees is decided by the account they sign in with, not by the address they open.
-      <br><br><b>Owner</b> — every tab.
-      <br><b>Everyone else</b> — Production Entry and Production Log only. Materials, rates, ₱ figures, Staff &amp; Rates, Deductions, Payslip and Settings are hidden and cannot be reached from the menu.
+      <br><br><b>Owner</b> — every tab, always.
+      <br><b>Everyone else ("Manager"/Supervisor)</b> — only the tabs checked below, under "Manager Access".
       <br><br>Signed in now: <b>${(window.CT_USER_EMAIL||'—')}</b> (${SUPERVISOR_MODE?'supervisor':'owner'}).</div>
     <div class="msg info" style="margin-top:10px">To add or remove people, go to <b>Firebase Console → chowtime-production → Authentication → Users</b>. Deleting someone there locks them out immediately, on every device. A new account is a supervisor by default — nobody becomes owner unless their UID is added to the owner list in this file.</div>
-    <div class="msg warn" style="margin-top:10px">Known limit, stated plainly: the tabs above are hidden from the screen, but the cutoff's deduction and ledger figures still travel to the device as part of the one data feed this app subscribes to. Someone who knows how to open browser developer tools could still read them there. Closing that gap needs the data feed split per section — a separate change, not done here.</div>
+    <div class="msg warn" style="margin-top:10px">Known limit, stated plainly: an unchecked tab is hidden from the screen, but the cutoff's deduction and ledger figures still travel to the device as part of the one data feed this app subscribes to. Someone who knows how to open browser developer tools could still read them there. Closing that gap needs the data feed split per section — a separate change, not done here.</div>
+  </div>
+  <div class="card">
+    <h2>Manager Access</h2>
+    <div class="msg info">Piliin kung alin sa mga tab ang pwedeng makita at buksan ng Manager/Supervisor account. Ang Settings na ito ay laging Owner-only lang at hindi kasama sa listahan.</div>
+    <div class="table-wrap" style="margin-top:10px">
+    ${SETTINGS_TOGGLEABLE_TABS.map(t=>{
+      const meta = ALL_TABS.find(a=>a.tab===t) || {label:t, icon:''};
+      const checked = supervisorAllowedTabs().includes(t);
+      return `<label style="display:flex;align-items:center;gap:8px;padding:6px 0;cursor:pointer">
+        <input type="checkbox" class="supPermChk" data-tab="${t}" ${checked?'checked':''} style="width:16px;height:16px">
+        <span>${meta.icon} ${meta.label}</span>
+      </label>`;
+    }).join('')}
+    </div>
+    <div class="foot-actions"><button class="btn gold" id="saveSupPermBtn">Save Manager Access</button></div>
   </div>
   <div class="card">
     <h2>Sync with Firebase</h2>
@@ -3188,6 +3226,18 @@ function renderSettings(main){
   };
   document.getElementById('exportCsvBtn').onclick = exportCsv;
   document.getElementById('exportJsonBtn').onclick = exportJson;
+
+  document.getElementById('saveSupPermBtn').onclick = ()=>{
+    const next = {};
+    document.querySelectorAll('.supPermChk').forEach(chk=>{ next[chk.dataset.tab] = chk.checked; });
+    // SETTINGS_TOGGLEABLE_TABS unchecked still need an explicit false, so a
+    // tab that was never in the list (nothing saved yet) doesn't fall back
+    // to the old DEFAULT_SUPERVISOR_TABS merge — this Save always writes the
+    // complete, explicit set shown on screen.
+    SETTINGS_TOGGLEABLE_TABS.forEach(t=>{ if(!(t in next)) next[t] = false; });
+    saveState('supervisorPerms', next);
+    alert('Na-save ang Manager Access. Kung naka-login na ang Manager sa ibang device, mare-reflect ito sa kanilang screen sa susunod na buksan nila o i-refresh ang app.');
+  };
 
   document.getElementById('saveHolPctBtn').onclick = ()=>{
     const rh = Number(document.getElementById('holRhPct').value);

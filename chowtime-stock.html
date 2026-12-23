@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261223-163000 -->
+<!-- BUILD:20261223-164500 -->
 </head>
 <body>
 
@@ -627,7 +627,7 @@
       </div>
       <table><thead><tr><th>Item</th><th>Unit</th><th></th></tr></thead><tbody id="monItemsTbody"></tbody></table>
       <div id="monItemsEmpty" class="empty">No monitoring items yet.</div>
-      <button class="btn-ghost" id="loadMonStarterBtn" style="width:auto;margin-top:8px;display:none;" onclick="loadMonStarterItems()">+ Load Starter Items (Rice, Oil, Carrots, Cabbage)</button>
+      <button class="btn-ghost" id="loadMonStarterBtn" style="width:auto;margin-top:8px;" onclick="loadMonStarterItems()">+ Load Starter Items (Rice, Oil, Carrots, Cabbage)</button>
     </div>
     <div class="card">
       <h2>Monitoring Log</h2>
@@ -2237,8 +2237,6 @@ function loadMonItemsTable(){
     const keys = Object.keys(monItems).sort((a,b)=>
       String(monItems[a].name||'').localeCompare(String(monItems[b].name||'')));
     document.getElementById('monItemsEmpty').style.display = keys.length?'none':'block';
-    const starterBtn = document.getElementById('loadMonStarterBtn');
-    if(starterBtn) starterBtn.style.display = keys.length?'none':'inline-block';
     tbody.innerHTML = keys.map(id=>{
       const it = monItems[id];
       return `<tr><td>${escapeHtml(it.name)}</td><td>${escapeHtml(it.unit||'')}</td>
@@ -2259,14 +2257,19 @@ function loadMonItemsTable(){
 function loadMonStarterItems(){
   // The 4 items from Norman's original paper "Chowtime Monitoring Sheets"
   // PDF — a one-tap starter so each branch doesn't have to type these by
-  // hand. Only offered while the list is still empty (see loadMonItemsTable).
+  // hand. Always offered (not just while the list is empty), since a
+  // branch may already have its own items (e.g. APF) and still want these
+  // 4 added too — skips any name already present so repeat taps are safe.
   const starters = [
     {name:'Rice', unit:'kg'}, {name:'Oil', unit:'L'},
     {name:'Carrots', unit:'kg'}, {name:'Cabbage', unit:'kg'}
   ];
-  const writes = starters.map(s=>bref('monItems').push().set(
+  const existingNames = Object.values(monItems).map(it=>String(it.name||'').trim().toLowerCase());
+  const toAdd = starters.filter(s=>!existingNames.includes(s.name.toLowerCase()));
+  if(!toAdd.length){ toast('Nasa listahan mo na ang apat na starter item'); return; }
+  const writes = toAdd.map(s=>bref('monItems').push().set(
     Object.assign({createdAt: Date.now()}, s)));
-  Promise.all(writes).then(()=>toast('Starter items loaded')).catch(e=>toast('Error: '+e.message));
+  Promise.all(writes).then(()=>toast(toAdd.length+' starter item(s) added')).catch(e=>toast('Error: '+e.message));
 }
 function addMonItem(){
   const name = document.getElementById('monItemName').value.trim();
