@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261223-164500 -->
+<!-- BUILD:20261223-173000 -->
 </head>
 <body>
 
@@ -216,11 +216,16 @@
     <h2>Welcome to <span id="roleBranchName">Chowtime</span></h2>
     <p class="sub">Choose how you're using this device.</p>
   </div>
-  <div class="role-grid" style="grid-template-columns:1fr 1fr 1fr;">
+  <div class="role-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));">
     <div class="role-btn" onclick="enterCrew()">
       <div class="emoji">👷</div>
       <div class="t">Crew Count</div>
       <div class="d">Log freezer counts &amp; waste</div>
+    </div>
+    <div class="role-btn" onclick="enterCrew(true)">
+      <div class="emoji">📋</div>
+      <div class="t">Monitoring Sheet</div>
+      <div class="d">Rice, Oil, Carrots, Cabbage, atbp.</div>
     </div>
     <div class="role-btn" onclick="enterAuditorPinGate()">
       <div class="emoji">🧾</div>
@@ -330,7 +335,7 @@
       <div class="status-line" id="changePinStatus"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="checkpointCard">
       <h2>Checkpoint</h2>
       <p class="sub" id="dateLabel"></p>
       <div class="checkrow" id="checkRow"></div>
@@ -369,7 +374,7 @@
       <p class="note-small">Waste logged after this count may still adjust these numbers slightly — final figures are on the Owner Dashboard.</p>
     </div>
 
-    <div class="card">
+    <div class="card" id="wasteLogCard">
       <h2>🗑️ Log Waste / Spoilage</h2>
       <p class="sub">Log anything thrown out, expired, dropped, or damaged — this gets subtracted before any shortage charge.</p>
       <div class="row" style="display:flex;gap:8px;">
@@ -665,6 +670,10 @@ let currentBranchId = null;
 let currentBranchName = '';
 
 let currentCrew = null, pinBuffer = '', activeCheckpoint = null, submittedCheckpoints = {};
+// true when crew entered via the landing page's "Monitoring Sheet" shortcut
+// instead of "Crew Count" — same PIN login, but Checkpoint/Waste are hidden
+// afterwards so it's a quick, focused screen (Norman's request, Dec 23 2026).
+let monOnlyMode = false;
 let ownerPinBuffer = '';
 let dayCounts = {}, dayWaste = {};
 
@@ -808,6 +817,14 @@ function posQtyFor(itemId){
 function bref(path){
   return db.ref('branches/'+currentBranchId+(path ? '/'+path : ''));
 }
+// Monitoring Sheet ITEMS (the catalog — name/unit) are shared across every
+// branch by Norman's explicit choice (Dec 23 2026): one list, no copy-to-all-
+// stores step needed. The LOG (actual Start/Add/Used/End history) stays
+// per-branch via bref('monLog/...') since each branch's stock levels are its
+// own. gref() is only ever used for 'monItems' and its children.
+function gref(path){
+  return db.ref('monItemsGlobal'+(path ? '/'+path : ''));
+}
 function baselineValue(entry){
   if(entry === undefined || entry === null) return 0;
   if(typeof entry === 'object') return entry.value || 0;
@@ -843,7 +860,7 @@ function showMain(id){
 }
 
 function goHome(){
-  currentCrew = null; pinBuffer=''; activeCheckpoint=null; ownerPinBuffer='';
+  currentCrew = null; pinBuffer=''; activeCheckpoint=null; ownerPinBuffer=''; monOnlyMode=false;
   showMain('mainRole');
 }
 
@@ -1010,7 +1027,8 @@ function selectBranch(code){
 }
 
 /* ---------- ROLE PICKER ---------- */
-function enterCrew(){
+function enterCrew(monOnly){
+  monOnlyMode = !!monOnly;
   showMain('mainCrew');
   document.getElementById('dateLabel').textContent = new Date().toLocaleDateString('en-PH',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
   buildPinpad();
@@ -2229,7 +2247,7 @@ function restoreItem(id){
 /* ---------- MONITORING SHEET (owner side) ---------- */
 let editingMonItemId = null;
 function loadMonItemsTable(){
-  bref('monItems').on('value', snap=>{
+  gref('monItems').on('value', snap=>{
     monItems = snap.val() || {};
     populateMonItemSelect();
     const tbody = document.getElementById('monItemsTbody');
@@ -2267,7 +2285,7 @@ function loadMonStarterItems(){
   const existingNames = Object.values(monItems).map(it=>String(it.name||'').trim().toLowerCase());
   const toAdd = starters.filter(s=>!existingNames.includes(s.name.toLowerCase()));
   if(!toAdd.length){ toast('Nasa listahan mo na ang apat na starter item'); return; }
-  const writes = toAdd.map(s=>bref('monItems').push().set(
+  const writes = toAdd.map(s=>gref('monItems').push().set(
     Object.assign({createdAt: Date.now()}, s)));
   Promise.all(writes).then(()=>toast(toAdd.length+' starter item(s) added')).catch(e=>toast('Error: '+e.message));
 }
@@ -2276,13 +2294,13 @@ function addMonItem(){
   const unit = document.getElementById('monItemUnit').value.trim();
   if(!name){ toast('Enter an item name'); return; }
   if(editingMonItemId){
-    bref('monItems/'+editingMonItemId).update({name, unit}).then(()=>{
+    gref('monItems/'+editingMonItemId).update({name, unit}).then(()=>{
       toast('Item updated');
       cancelEditMonItem();
     });
     return;
   }
-  bref('monItems').push().set({name, unit, createdAt: Date.now()}).then(()=>{
+  gref('monItems').push().set({name, unit, createdAt: Date.now()}).then(()=>{
     document.getElementById('monItemName').value='';
     document.getElementById('monItemUnit').value='';
     toast('Item added');
@@ -2305,7 +2323,7 @@ function cancelEditMonItem(){
 }
 function deleteMonItem(id){
   if(!confirm('Delete this monitoring item? Its past log entries stay on record, but it won\'t show up as a choice for crew anymore.')) return;
-  bref('monItems/'+id).remove().then(()=>toast('Item deleted'));
+  gref('monItems/'+id).remove().then(()=>toast('Item deleted'));
 }
 function loadMonHistory(){
   const id = document.getElementById('monHistItemSelect').value;
@@ -3076,7 +3094,13 @@ function tryLogin(){
     document.getElementById('loginCard').style.display='none';
     document.getElementById('mainFlow').style.display='block';
     document.getElementById('crewNameLabel').textContent = currentCrew.name;
-    document.getElementById('crewShiftLabel').textContent = currentCrew.shift;
+    document.getElementById('crewShiftLabel').textContent = currentCrew.shift + (monOnlyMode ? ' · Monitoring Sheet lang' : '');
+    // Monitoring-only shortcut: hide Checkpoint/Waste so the screen is just
+    // the Monitoring Sheet form. Count/Variance/Result cards need no extra
+    // handling — they only ever show via the Checkpoint flow, which is
+    // unreachable here.
+    document.getElementById('checkpointCard').style.display = monOnlyMode ? 'none' : '';
+    document.getElementById('wasteLogCard').style.display = monOnlyMode ? 'none' : '';
     renderCheckpoints();
   } else if(pinBuffer.length===4){
     hintEl.style.color = 'var(--danger)';
@@ -3506,11 +3530,14 @@ function renderWasteLogCrew(){
 /* ---------- MONITORING SHEET (crew side) ---------- */
 // Separate catalog from the Freezer Item Catalog above — Rice/Oil/Carrots
 // type raw materials Owner wants traced, not the finished-product freezer
-// items. Kept as its own branches/<id>/monItems + branches/<id>/monLog/<itemId>
-// tree so it never collides with the existing `items` object.
+// items. The ITEM CATALOG (name/unit) is GLOBAL/shared across every branch
+// (Norman's choice, Dec 23 2026) via gref('monItems'/...) = monItemsGlobal in
+// the database root — no per-branch copying needed, ever. The LOG of actual
+// entries (Start/Add/Used/End) stays per-branch at branches/<id>/monLog/<itemId>,
+// since each branch's own stock levels are naturally different.
 let monItems = {};
 function loadMonItemsForCrew(){
-  bref('monItems').on('value', snap=>{
+  gref('monItems').on('value', snap=>{
     monItems = snap.val() || {};
     populateMonItemSelect();
   });

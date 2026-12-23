@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261223-170000 -->
+<!-- BUILD:20261223-173000 -->
 </head>
 <body>
 
@@ -1734,9 +1734,11 @@ function monLastEntry(itemId){
   rows.sort((a,b)=>(a.timestamp||0)-(b.timestamp||0));
   return rows[rows.length-1];
 }
+let editingMonItemId = null;
 function renderMonitoring(main){
   const items = state.monItems || {};
   const itemKeys = Object.keys(items).sort((a,b)=>String(items[a].name||'').localeCompare(String(items[b].name||'')));
+  if(editingMonItemId && !items[editingMonItemId]) editingMonItemId = null;
   if(monSelItem && !items[monSelItem]) monSelItem = null;
   const sel = monSelItem;
   const it = sel ? items[sel] : null;
@@ -1749,16 +1751,18 @@ function renderMonitoring(main){
     <h2>Monitoring Items</h2>
     <div class="msg info">Mga raw material na gusto mong ma-trace dito (hal. Rice, Oil, Carrots, Cabbage) — hiwalay ito sa Materials &amp; Side Jobs sa itaas, na para sa SKU pull-out value.</div>
     <div class="row">
-      <div><label>Item name</label><input id="monItemNameInp" placeholder="e.g. Rice"></div>
-      <div><label>Unit</label><input id="monItemUnitInp" placeholder="e.g. kg, L, pcs" style="width:100px"></div>
-      <button class="btn gold" id="addMonItemBtn" style="align-self:flex-end">+ Add Item</button>
+      <div><label>Item name</label><input id="monItemNameInp" placeholder="e.g. Rice" value="${editingMonItemId?(items[editingMonItemId].name||''):''}"></div>
+      <div><label>Unit</label><input id="monItemUnitInp" placeholder="e.g. kg, L, pcs" style="width:100px" value="${editingMonItemId?(items[editingMonItemId].unit||''):''}"></div>
+      <button class="btn gold" id="addMonItemBtn" style="align-self:flex-end">${editingMonItemId?'Save Changes':'+ Add Item'}</button>
+      ${editingMonItemId?'<button class="btn ghost" id="cancelEditMonItemBtn" style="align-self:flex-end">Cancel Edit</button>':''}
     </div>
     <div class="table-wrap" style="margin-top:10px"><table>
       <thead><tr><th>Item</th><th>Unit</th><th></th></tr></thead>
       <tbody>
       ${itemKeys.length ? itemKeys.map(id=>`
         <tr><td>${items[id].name}</td><td>${items[id].unit||''}</td>
-          <td><button class="btn ghost monDelItemBtn" data-id="${id}">Delete</button></td></tr>
+          <td><button class="btn ghost monEditItemBtn" data-id="${id}">Edit</button>
+          <button class="btn ghost monDelItemBtn" data-id="${id}">Delete</button></td></tr>
       `).join('') : `<tr><td colspan="3" class="empty">No monitoring items yet.</td></tr>`}
       </tbody>
     </table></div>
@@ -1809,12 +1813,23 @@ function renderMonitoring(main){
       const name = document.getElementById('monItemNameInp').value.trim();
       const unit = document.getElementById('monItemUnitInp').value.trim();
       if(!name){ alert('Enter an item name'); return; }
+      if(editingMonItemId){
+        DB.ref('chowtimeProduction/monItems/'+editingMonItemId).update({name, unit})
+          .then(()=>{ editingMonItemId = null; renderMonitoring(main); });
+        return;
+      }
       DB.ref('chowtimeProduction/monItems').push().set({name, unit, createdAt: Date.now()})
         .then(()=>{ /* live listener re-renders via state.monItems */ });
     };
+    const cancelEditBtn = document.getElementById('cancelEditMonItemBtn');
+    if(cancelEditBtn) cancelEditBtn.onclick = ()=>{ editingMonItemId = null; renderMonitoring(main); };
+    document.querySelectorAll('.monEditItemBtn').forEach(b=>{
+      b.onclick = ()=>{ editingMonItemId = b.dataset.id; renderMonitoring(main); };
+    });
     document.querySelectorAll('.monDelItemBtn').forEach(b=>{
       b.onclick = ()=>{
         if(!confirm('Delete this monitoring item? Its past log stays on record.')) return;
+        if(editingMonItemId === b.dataset.id) editingMonItemId = null;
         DB.ref('chowtimeProduction/monItems/'+b.dataset.id).remove();
       };
     });
