@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261223-182000 -->
+<!-- BUILD:20261225-163000 -->
 </head>
 <body>
 
@@ -3206,13 +3206,25 @@ function tryLogin(){
     // Fully separate the two entry points (Norman's request, Dec 23 2026):
     // the Monitoring Sheet shortcut shows ONLY its own form; regular Crew
     // Count shows Checkpoint/Waste and no longer shows Monitoring Sheet at
-    // all — no more duplication between the two. Count/Variance/Result
-    // cards need no extra handling — they only ever show via the Checkpoint
-    // flow, which is unreachable in monOnlyMode anyway.
+    // all — no more duplication between the two.
+    // BUG FOUND Dec 25 2026: renderCheckpoints() was being called
+    // unconditionally here, and it auto-selects a checkpoint on first login
+    // (`if(!activeCheckpoint) selectCheckpoint(...)`), which itself sets
+    // countCard to display:block — a card checkpointCard's hide never
+    // touched, so "Count — Handoff" still bled through in monOnlyMode even
+    // with Checkpoint/Waste hidden. Fix: skip renderCheckpoints() entirely
+    // in monOnlyMode, and force countCard/varianceWarningCard/resultCard
+    // hidden explicitly instead of assuming they'd never be shown.
     document.getElementById('checkpointCard').style.display = monOnlyMode ? 'none' : '';
     document.getElementById('wasteLogCard').style.display = monOnlyMode ? 'none' : '';
     document.getElementById('monSheetCard').style.display = monOnlyMode ? '' : 'none';
-    renderCheckpoints();
+    if(monOnlyMode){
+      document.getElementById('countCard').style.display = 'none';
+      document.getElementById('varianceWarningCard').style.display = 'none';
+      document.getElementById('resultCard').style.display = 'none';
+    } else {
+      renderCheckpoints();
+    }
   } else if(pinBuffer.length===4){
     hintEl.style.color = 'var(--danger)';
     hintEl.textContent = `Wrong PIN for ${c ? c.name : 'this crew'} — try again.`;
