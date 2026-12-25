@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261225-163000 -->
+<!-- BUILD:20261225-170000 -->
 </head>
 <body>
 
@@ -633,6 +633,12 @@
       <table><thead><tr><th>Item</th><th>Unit</th><th></th></tr></thead><tbody id="monItemsTbody"></tbody></table>
       <div id="monItemsEmpty" class="empty">No monitoring items yet.</div>
       <button class="btn-ghost" id="loadMonStarterBtn" style="width:auto;margin-top:8px;" onclick="loadMonStarterItems()">+ Load Starter Items (Rice, Oil, Carrots, Cabbage)</button>
+    </div>
+    <div class="card">
+      <h2>Item Overview — <span id="monOverviewBranchLabel"></span></h2>
+      <p class="sub">Kasalukuyang natitira (End) ng bawat item sa branch na ito, batay sa pinakahuling entry — para hindi na kailangang pumili ng item nang isa-isa. ⚠ lumalabas kapag 2+ araw nang walang bagong entry.</p>
+      <table><thead><tr><th>Item</th><th class="num">Balance</th><th>Huling Update</th><th></th></tr></thead><tbody id="monOverviewTbody"></tbody></table>
+      <div id="monOverviewEmpty" class="empty">No monitoring items yet.</div>
     </div>
     <div class="card">
       <h2>Monitoring Log</h2>
@@ -1744,6 +1750,7 @@ function switchOwnerTab(name){
   if(name==='setup') renderPosLinkPanel();
   // Load the day list when the tab is actually opened, not on every boot.
   if(name==='daily') loadActivityLog();
+  if(name==='monitoring') loadMonOverview();
 }
 
 function saveBranch(){
@@ -2294,6 +2301,11 @@ function loadMonItemsTable(){
         keys.map(id=>`<option value="${id}">${escapeHtml(monItems[id].name)}</option>`).join('');
       if(prev && monItems[prev]) histSel.value = prev;
     }
+    // Keep the Overview table in step with the item catalog (e.g. a new
+    // item added just now) without waiting for a tab switch — but only
+    // bother re-fetching monLog if that tab is actually the one on screen.
+    const monTab = document.getElementById('ownerTab-monitoring');
+    if(monTab && monTab.style.display !== 'none') loadMonOverview();
   });
 }
 function loadMonStarterItems(){
@@ -2368,6 +2380,52 @@ function loadMonHistory(){
         <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="openMonLogEdit('${id}','${r.key}')">Edit</button></td></tr>`
     ).join('');
   });
+}
+
+/* ---------- MONITORING OVERVIEW (Dec 25 2026, Norman's request) ----------
+   One table, every item at a glance, instead of picking items one by one
+   from the dropdown above. Scoped to the CURRENT branch (monLog is
+   per-branch even though the item catalog itself is global) — the label
+   next to the heading says which branch this balance is for. */
+function loadMonOverview(){
+  const tbody = document.getElementById('monOverviewTbody');
+  const empty = document.getElementById('monOverviewEmpty');
+  const label = document.getElementById('monOverviewBranchLabel');
+  if(!tbody) return;
+  if(label) label.textContent = currentBranchName ? (currentBranchName) : '';
+  const itemIds = Object.keys(monItems);
+  if(!itemIds.length){ tbody.innerHTML=''; empty.style.display='block'; return; }
+  bref('monLog').once('value').then(snap=>{
+    const allLogs = snap.val() || {};
+    const now = Date.now();
+    const rows = itemIds.map(id=>{
+      const item = monItems[id] || {};
+      const log = allLogs[id] || {};
+      let last = null;
+      Object.values(log).forEach(e=>{ if(!last || (e.timestamp||0) > (last.timestamp||0)) last = e; });
+      return {id, name: item.name||'', unit: item.unit||'', last};
+    }).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+    empty.style.display = rows.length ? 'none' : 'block';
+    tbody.innerHTML = rows.map(r=>{
+      if(!r.last){
+        return `<tr><td>${escapeHtml(r.name)}</td><td class="num">—</td><td>Wala pang entry</td>
+          <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="jumpToMonHist('${r.id}')">Tingnan</button></td></tr>`;
+      }
+      const daysSince = Math.floor((now - (r.last.timestamp||now)) / 86400000);
+      const stale = daysSince>=2 ? ` <span style="color:var(--danger);font-weight:700">⚠ ${daysSince}d</span>` : '';
+      return `<tr><td>${escapeHtml(r.name)}</td>
+        <td class="num">${fmt(r.last.end)} ${escapeHtml(r.unit)}</td>
+        <td>${escapeHtml(r.last.date||'')} ${escapeHtml(r.last.time||'')}${stale}</td>
+        <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="jumpToMonHist('${r.id}')">Tingnan</button></td></tr>`;
+    }).join('');
+  });
+}
+function jumpToMonHist(id){
+  const sel = document.getElementById('monHistItemSelect');
+  if(!sel) return;
+  sel.value = id;
+  loadMonHistory();
+  sel.scrollIntoView({behavior:'smooth', block:'center'});
 }
 
 /* ---------- MONITORING LOG EDIT (Owner-only, cascading recompute) ----------
@@ -2447,6 +2505,7 @@ function saveMonLogEdit(){
     toast('Na-save' + (laterCount ? ' — ' + laterCount + ' sumunod na entry din na-adjust' : ''));
     cancelMonLogEdit();
     loadMonHistory();
+    loadMonOverview();
   }).catch(e=>{
     statusEl.style.color = 'var(--danger)';
     statusEl.textContent = 'Error: ' + e.message;

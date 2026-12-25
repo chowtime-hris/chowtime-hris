@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261223-182000 -->
+<!-- BUILD:20261225-170000 -->
 </head>
 <body>
 
@@ -1754,6 +1754,23 @@ function renderMonitoring(main){
   const editRow = (sel && monLogEditKey) ? state.monLog[sel][monLogEditKey] : null;
 
   main.innerHTML = `
+  <div class="card">
+    <h2>Item Overview</h2>
+    <div class="msg info">Kasalukuyang natitira (End) ng bawat item, batay sa pinakahuling entry — para hindi na kailangang pumili ng item nang isa-isa. ⚠ lumalabas kapag 2+ araw nang walang bagong entry.</div>
+    <div class="table-wrap" style="margin-top:10px"><table>
+      <thead><tr><th>Item</th><th>Balance</th><th>Huling Update</th></tr></thead>
+      <tbody>
+      ${itemKeys.length ? itemKeys.map(id=>{
+        const last = monLastEntry(id);
+        const name = items[id].name||'', unit = items[id].unit||'';
+        if(!last) return `<tr><td>${name}</td><td>—</td><td class="empty">Wala pang entry</td></tr>`;
+        const daysSince = Math.floor((Date.now() - (last.timestamp||Date.now()))/86400000);
+        const stale = daysSince>=2 ? ` <span style="color:#c0392b;font-weight:700">⚠ ${daysSince}d</span>` : '';
+        return `<tr><td>${name}</td><td>${fmt(last.end)} ${unit}</td><td>${last.date||''} ${last.time||''}${stale}</td></tr>`;
+      }).join('') : `<tr><td colspan="3" class="empty">No monitoring items yet.</td></tr>`}
+      </tbody>
+    </table></div>
+  </div>
   ${SUPERVISOR_MODE ? '' : `
   <div class="card">
     <h2>Monitoring Items</h2>
