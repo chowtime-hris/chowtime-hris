@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261227-140500 -->
+<!-- BUILD:20261227-144500 -->
 </head>
 <body>
 
@@ -199,7 +199,10 @@
   </p>
   <div class="card" id="addBranchGate" style="display:none;">
     <label>Master Password</label>
-    <input id="masterPasswordInput" type="password" placeholder="Owner only">
+    <div style="display:flex;gap:8px;align-items:center;">
+      <input id="masterPasswordInput" type="password" placeholder="Owner only" style="flex:1;width:auto;">
+      <button type="button" class="btn-ghost" id="masterPasswordToggle" style="width:auto;padding:10px 14px;flex-shrink:0;" onclick="togglePasswordVisibility('masterPasswordInput','masterPasswordToggle')">👁️</button>
+    </div>
     <button class="btn-primary" style="margin-top:12px;" onclick="checkMasterPassword()">Unlock</button>
     <p class="hint" id="masterPasswordStatus" style="color:var(--danger);"></p>
   </div>
@@ -213,7 +216,10 @@
   </div>
   <div class="card" id="auditMonitorGate" style="display:none;">
     <label>Master Password</label>
-    <input id="auditMonitorPasswordInput" type="password" placeholder="Owner only">
+    <div style="display:flex;gap:8px;align-items:center;">
+      <input id="auditMonitorPasswordInput" type="password" placeholder="Owner only" style="flex:1;width:auto;">
+      <button type="button" class="btn-ghost" id="auditMonitorPasswordToggle" style="width:auto;padding:10px 14px;flex-shrink:0;" onclick="togglePasswordVisibility('auditMonitorPasswordInput','auditMonitorPasswordToggle')">👁️</button>
+    </div>
     <button class="btn-primary" style="margin-top:12px;" onclick="checkAuditMonitorPassword()">Unlock</button>
     <p class="hint" id="auditMonitorPasswordStatus" style="color:var(--danger);"></p>
   </div>
@@ -967,6 +973,16 @@ function connectFirebase(){
       loadBranchList();
     }).catch(()=>{});
   }catch(e){ toast('Connection failed: '+e.message); }
+}
+
+/* ---------- SHOW/HIDE PASSWORD TOGGLE (Dec 27 2026, Norman's request) ---------- */
+function togglePasswordVisibility(inputId, btnId){
+  const inp = document.getElementById(inputId);
+  const btn = document.getElementById(btnId);
+  if(!inp || !btn) return;
+  const showing = inp.type === 'password';
+  inp.type = showing ? 'text' : 'password';
+  btn.textContent = showing ? '🙈' : '👁️';
 }
 
 /* ---------- BRANCH PICKER ---------- */
