@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261227-144500 -->
+<!-- BUILD:20261227-153500 -->
 </head>
 <body>
 
@@ -1054,18 +1054,34 @@ function checkAuditMonitorPassword(){
     document.getElementById('auditMonitorPasswordInput').value = '';
   }
 }
+// Per-branch data fetched for the Audit Monitor screen, keyed by branch
+// code. Norman wants this as one straight report (like a POS report) — no
+// switching/clicking per branch — so everything is fetched and rendered
+// expanded up front, not lazily behind a toggle.
+let auditMonitorRows = {};
+// Monitoring Sheet's item catalog is shared/global across branches.
+let monItemsCatalogCache = {};
+
 function loadAuditMonitor(){
   const box = document.getElementById('auditMonitorBox');
   const empty = document.getElementById('auditMonitorEmpty');
   const loading = document.getElementById('auditMonitorLoading');
   box.innerHTML = ''; empty.style.display = 'none'; empty.textContent = 'No branches yet.';
   loading.style.display = 'block';
-  db.ref('branchList').once('value').then(listSnap=>{
+  Promise.all([
+    db.ref('branchList').once('value'),
+    gref('monItems').once('value')
+  ]).then(([listSnap, monCatSnap])=>{
     const list = listSnap.val() || {};
+    monItemsCatalogCache = monCatSnap.val() || {};
     const codes = Object.keys(list);
     if(!codes.length){ loading.style.display='none'; empty.style.display='block'; return null; }
     return Promise.all(codes.map(code=>
-      db.ref('branches/'+code+'/audits').orderByKey().limitToLast(1).once('value').then(aSnap=>{
+      Promise.all([
+        db.ref('branches/'+code+'/audits').orderByKey().limitToLast(1).once('value'),
+        db.ref('branches/'+code+'/items').once('value'),
+        db.ref('branches/'+code+'/monLog').once('value')
+      ]).then(([aSnap, itemsSnap, monLogSnap])=>{
         const byDate = aSnap.val() || {};
         const dateKeys = Object.keys(byDate);
         let last = null;
@@ -1080,7 +1096,10 @@ function loadAuditMonitor(){
         return { code, name: list[code].name || code,
                  auditedBy: last ? last.auditedBy : null,
                  timestamp: last ? last.timestamp : null,
-                 flagged };
+                 flagged,
+                 auditItems: last ? (last.items||null) : null,
+                 itemsCatalog: itemsSnap.val() || {},
+                 monLog: monLogSnap.val() || {} };
       })
     ));
   }).then(rows=>{
@@ -1095,28 +1114,10 @@ function loadAuditMonitor(){
       if(b.timestamp==null) return 1;
       return a.timestamp - b.timestamp;
     });
+    auditMonitorRows = {};
+    rows.forEach(r=>{ auditMonitorRows[r.code] = r; });
     loading.style.display = 'none';
-    box.innerHTML = rows.map(r=>{
-      const stale = r.daysAgo==null || r.daysAgo >= 3;
-      const dateLine = r.timestamp
-        ? new Date(r.timestamp).toLocaleString('en-PH',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
-        : 'Never audited';
-      const agoLine = r.daysAgo==null ? '' : (r.daysAgo===0 ? 'Today' : r.daysAgo+' day'+(r.daysAgo===1?'':'s')+' ago');
-      const flagLine = r.timestamp
-        ? (r.flagged ? r.flagged+' item'+(r.flagged===1?'':'s')+' with variance' : 'All matched')
-        : '';
-      return `
-      <div class="card" style="border:2px solid ${stale?'var(--danger)':'var(--border)'};margin-bottom:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
-          <div>
-            <div style="font-weight:800;">${stale?'⚠️ ':''}${escapeHtml(r.name)} <span style="color:var(--muted);font-weight:400;">(${escapeHtml(r.code)})</span></div>
-            <div style="font-size:13px;color:var(--muted);margin-top:2px;">Last audit: ${escapeHtml(dateLine)}${agoLine?' — '+escapeHtml(agoLine):''}</div>
-            ${r.auditedBy ? `<div style="font-size:13px;color:var(--muted);">By ${escapeHtml(r.auditedBy)} — ${escapeHtml(flagLine)}</div>` : ''}
-          </div>
-          <button class="btn-ghost" style="width:auto;padding:8px 16px;" onclick="openBranchForAudit('${r.code}')">Open →</button>
-        </div>
-      </div>`;
-    }).join('');
+    box.innerHTML = renderAuditMonitorSummaryTable(rows) + rows.map(renderBranchReportCard).join('');
   }).catch(e=>{
     loading.style.display = 'none';
     box.innerHTML = '';
@@ -1124,6 +1125,124 @@ function loadAuditMonitor(){
     empty.textContent = 'Could not load: ' + ((e && e.message) || e);
   });
 }
+
+// Compact table on top (like the POS's Branch P&L), so every branch can be
+// scanned at a glance before scrolling into the full per-branch details.
+function renderAuditMonitorSummaryTable(rows){
+  const body = rows.map(r=>{
+    const stale = r.daysAgo==null || r.daysAgo >= 3;
+    const dateLine = r.timestamp
+      ? new Date(r.timestamp).toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'})
+      : 'Never';
+    const agoLine = r.daysAgo==null ? '' : (r.daysAgo===0 ? 'Today' : r.daysAgo+'d ago');
+    const statusCell = stale
+      ? '<span style="color:var(--danger);font-weight:700;">⚠ Needs attention</span>'
+      : '<span style="color:var(--good);font-weight:700;">OK</span>';
+    return `<tr>
+      <td>${escapeHtml(r.name)} <span style="color:var(--muted);font-size:11px;">(${escapeHtml(r.code)})</span></td>
+      <td>${escapeHtml(dateLine)}${agoLine?' — '+escapeHtml(agoLine):''}</td>
+      <td>${escapeHtml(r.auditedBy||'—')}</td>
+      <td class="num">${r.timestamp!=null ? r.flagged : '—'}</td>
+      <td>${statusCell}</td>
+    </tr>`;
+  }).join('');
+  return `
+  <div class="card" style="margin-bottom:18px;">
+    <h2 style="margin:0 0 4px;">Summary — All Branches</h2>
+    <p class="sub">At-a-glance view, oldest-audited first. Full item details for each branch are below.</p>
+    <table>
+      <thead><tr><th>Branch</th><th>Last Audit</th><th>Audited By</th><th class="num">Items Flagged</th><th>Status</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>
+  </div>`;
+}
+
+function renderBranchReportCard(r){
+  const stale = r.daysAgo==null || r.daysAgo >= 3;
+  const dateLine = r.timestamp
+    ? new Date(r.timestamp).toLocaleString('en-PH',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
+    : 'Never audited';
+  const agoLine = r.daysAgo==null ? '' : (r.daysAgo===0 ? 'Today' : r.daysAgo+' day'+(r.daysAgo===1?'':'s')+' ago');
+  const flagLine = r.timestamp
+    ? (r.flagged ? r.flagged+' item'+(r.flagged===1?'':'s')+' with variance' : 'All matched')
+    : '';
+  return `
+  <div class="card" style="border:2px solid ${stale?'var(--danger)':'var(--border)'};margin-bottom:18px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+      <div>
+        <div style="font-weight:800;font-size:16px;">${stale?'⚠️ ':''}${escapeHtml(r.name)} <span style="color:var(--muted);font-weight:400;">(${escapeHtml(r.code)})</span></div>
+        <div style="font-size:13px;color:var(--muted);margin-top:2px;">Last audit: ${escapeHtml(dateLine)}${agoLine?' — '+escapeHtml(agoLine):''}</div>
+        ${r.auditedBy ? `<div style="font-size:13px;color:var(--muted);">By ${escapeHtml(r.auditedBy)} — ${escapeHtml(flagLine)}</div>` : ''}
+      </div>
+      <button class="btn-ghost" style="width:auto;padding:8px 16px;" onclick="openBranchForAudit('${r.code}')">Open →</button>
+    </div>
+    <div style="margin-top:14px;">
+      <div style="font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:6px;">🧾 Audit Details</div>
+      ${renderAuditDetailsHtml(r.code)}
+    </div>
+    <div style="margin-top:14px;">
+      <div style="font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:6px;">📋 Monitoring Sheet</div>
+      ${renderMonDetailsHtml(r.code)}
+    </div>
+  </div>`;
+}
+
+function renderAuditDetailsHtml(code){
+  const row = auditMonitorRows[code];
+  if(!row || !row.auditItems) return '<p class="hint">No audit submitted yet for this branch.</p>';
+  const itemsCat = row.itemsCatalog || {};
+  const catOf = id => String((itemsCat[id]||{}).category||'').trim();
+  const entries = Object.entries(row.auditItems).sort((a,b)=>{
+    const cx=catOf(a[0]).toLowerCase(), cy=catOf(b[0]).toLowerCase();
+    if(cx!==cy) return (cx||'\uffff').localeCompare(cy||'\uffff');
+    return String(itemsCat[a[0]]?itemsCat[a[0]].name:a[0]).localeCompare(String(itemsCat[b[0]]?itemsCat[b[0]].name:b[0]));
+  });
+  let lastCat = null;
+  let html = '<table><thead><tr><th>Item</th><th class="num">POS</th><th class="num">Freezer</th><th>Variance</th></tr></thead><tbody>';
+  entries.forEach(([id,it])=>{
+    const c = catOf(id).toLowerCase();
+    if(c !== lastCat){
+      lastCat = c;
+      html += `<tr><td colspan="4" style="background:#F5F3FF;font-size:11px;font-weight:800;letter-spacing:1px;color:var(--muted);padding:6px 8px;">${escapeHtml((catOf(id)||'UNCATEGORISED').toUpperCase())}</td></tr>`;
+    }
+    let cell;
+    if(Math.abs(it.variance)<0.001) cell = '<span class="variance-ok">Matched</span>';
+    else if(it.variance>0) cell = `<span class="variance-short">SHORT ${fmt(it.variance)}</span>`;
+    else cell = `<span class="variance-over">OVER ${fmt(-it.variance)}</span>`;
+    html += `<tr><td>${escapeHtml(itemsCat[id]?itemsCat[id].name:id)}</td><td class="num">${fmt(it.pos)}</td><td class="num">${fmt(it.freezer)}</td><td>${cell}</td></tr>`;
+  });
+  html += '</tbody></table>';
+  return html;
+}
+
+function renderMonDetailsHtml(code){
+  const row = auditMonitorRows[code];
+  const catalog = monItemsCatalogCache || {};
+  const itemIds = Object.keys(catalog);
+  if(!itemIds.length) return '<p class="hint">No Monitoring Sheet items set up yet.</p>';
+  const allLogs = (row && row.monLog) || {};
+  const now = Date.now();
+  const lastById = {};
+  itemIds.forEach(id=>{
+    const log = allLogs[id] || {};
+    let last = null;
+    Object.values(log).forEach(e=>{ if(!last || (e.timestamp||0) > (last.timestamp||0)) last = e; });
+    lastById[id] = last;
+  });
+  const {catNames, groups} = groupMonItemsByCategory(catalog, itemIds);
+  const renderRow = id=>{
+    const item = catalog[id]||{};
+    const last = lastById[id];
+    if(!last) return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">—</td><td>No entry yet</td></tr>`;
+    const daysSince = Math.floor((now-(last.timestamp||now))/86400000);
+    const staleTag = daysSince>=2 ? ` <span style="color:var(--danger);font-weight:700">⚠ ${daysSince}d</span>` : '';
+    return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">${fmt(last.end)} ${escapeHtml(item.unit||'')}</td><td>${escapeHtml(last.date||'')} ${escapeHtml(last.time||'')}${staleTag}</td></tr>`;
+  };
+  return `<table><thead><tr><th>Item</th><th class="num">Balance</th><th>Last Update</th></tr></thead><tbody>${
+    catNames.map(cat=>`<tr><td colspan="3" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>${groups[cat].map(renderRow).join('')}`).join('')
+  }</tbody></table>`;
+}
+
 function openBranchForAudit(code){
   selectBranch(code).then(()=>{ enterAuditorPinGate(); });
 }
