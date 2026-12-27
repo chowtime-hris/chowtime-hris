@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261225-170000 -->
+<!-- BUILD:20261227-140500 -->
 </head>
 <body>
 
@@ -194,6 +194,8 @@
   </div>
   <p style="text-align:center;margin:-6px 0 16px;">
     <a href="#" onclick="revealAddBranch();return false;" style="font-size:12px;color:var(--muted);">Owner: + Add New Branch</a>
+    &nbsp;·&nbsp;
+    <a href="#" onclick="revealAuditMonitor();return false;" style="font-size:12px;color:var(--muted);">📊 Monitor All Branches (Owner)</a>
   </p>
   <div class="card" id="addBranchGate" style="display:none;">
     <label>Master Password</label>
@@ -209,6 +211,25 @@
     <input id="newBranchName" placeholder="e.g. Chowtime West Front">
     <button class="btn-primary" style="margin-top:12px;" onclick="addBranch()">Add Branch</button>
   </div>
+  <div class="card" id="auditMonitorGate" style="display:none;">
+    <label>Master Password</label>
+    <input id="auditMonitorPasswordInput" type="password" placeholder="Owner only">
+    <button class="btn-primary" style="margin-top:12px;" onclick="checkAuditMonitorPassword()">Unlock</button>
+    <p class="hint" id="auditMonitorPasswordStatus" style="color:var(--danger);"></p>
+  </div>
+</main>
+
+<main id="mainAuditMonitor" class="narrow" style="display:none;">
+  <div class="card">
+    <h2>📊 Audit Monitor — All Branches</h2>
+    <p class="sub">Last Auditor Count submitted per branch, at a glance — branches needing attention are listed first.</p>
+    <div id="auditMonitorBox"></div>
+    <div id="auditMonitorEmpty" class="empty" style="display:none;">No branches yet.</div>
+    <div id="auditMonitorLoading" class="empty">Loading…</div>
+  </div>
+  <p style="text-align:center;margin:-6px 0 16px;">
+    <a href="#" onclick="showMain('mainBranchPicker');return false;" style="font-size:12px;color:var(--muted);">← Back to Select Branch</a>
+  </p>
 </main>
 
 <main id="mainRole" class="narrow" style="display:none;">
@@ -627,10 +648,12 @@
       <div class="row">
         <div><label>Item name</label><input id="monItemName" placeholder="e.g. Rice"></div>
         <div><label>Unit</label><input id="monItemUnit" placeholder="e.g. kg, L, pcs"></div>
+        <div><label>Category</label><input id="monItemCategory" placeholder="e.g. Seasonings" list="monCatDatalist"></div>
+        <datalist id="monCatDatalist"></datalist>
         <div style="flex:0 0 auto;"><button class="btn-primary" id="addMonItemBtn" style="width:auto;" onclick="addMonItem()">+ Add Item</button></div>
         <div style="flex:0 0 auto;display:none;" id="cancelEditMonItemWrap"><button class="btn-ghost" style="width:auto;" onclick="cancelEditMonItem()">Cancel Edit</button></div>
       </div>
-      <table><thead><tr><th>Item</th><th>Unit</th><th></th></tr></thead><tbody id="monItemsTbody"></tbody></table>
+      <table><thead><tr><th>Item</th><th>Unit</th><th>Category</th><th></th></tr></thead><tbody id="monItemsTbody"></tbody></table>
       <div id="monItemsEmpty" class="empty">No monitoring items yet.</div>
       <button class="btn-ghost" id="loadMonStarterBtn" style="width:auto;margin-top:8px;" onclick="loadMonStarterItems()">+ Load Starter Items (Rice, Oil, Carrots, Cabbage)</button>
     </div>
@@ -882,7 +905,7 @@ function peso(n){ return '₱' + fmt(Math.round(n*100)/100); }
 function todayStr(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 
 function showMain(id){
-  ['mainConnecting','mainConnect','mainBranchPicker','mainRole','mainOwnerPin','mainAuditorPin','mainAuditor','mainCrew','mainOwner'].forEach(m=>{
+  ['mainConnecting','mainConnect','mainBranchPicker','mainAuditMonitor','mainRole','mainOwnerPin','mainAuditorPin','mainAuditor','mainCrew','mainOwner'].forEach(m=>{
     document.getElementById(m).style.display = (m===id) ? 'block' : 'none';
   });
   document.getElementById('exitBtn').style.display = (id==='mainOwnerPin'||id==='mainAuditorPin'||id==='mainAuditor'||id==='mainCrew'||id==='mainOwner') ? 'inline-block' : 'none';
@@ -992,6 +1015,103 @@ function loadBranchList(){
   });
 }
 
+/* ---------- AUDIT MONITOR (Dec 27 2026, Norman's request) ----------
+   One screen, every branch's latest Auditor Count at a glance, instead of
+   switching branches one at a time just to check if/when each was last
+   audited. Read-only summary — actually entering counts still happens in
+   that branch's own Auditor Count (via the Open button here), since each
+   branch's own item list/stock is what actually gets audited. */
+function revealAuditMonitor(){
+  document.getElementById('auditMonitorGate').style.display = 'block';
+  document.getElementById('auditMonitorPasswordInput').value = '';
+  document.getElementById('auditMonitorPasswordStatus').textContent = '';
+  document.getElementById('auditMonitorGate').scrollIntoView({behavior:'smooth', block:'center'});
+}
+function checkAuditMonitorPassword(){
+  const entered = document.getElementById('auditMonitorPasswordInput').value;
+  if(entered === MASTER_BRANCH_PASSWORD){
+    document.getElementById('auditMonitorGate').style.display = 'none';
+    showMain('mainAuditMonitor');
+    loadAuditMonitor();
+  } else {
+    document.getElementById('auditMonitorPasswordStatus').textContent = 'Incorrect password.';
+    document.getElementById('auditMonitorPasswordInput').value = '';
+  }
+}
+function loadAuditMonitor(){
+  const box = document.getElementById('auditMonitorBox');
+  const empty = document.getElementById('auditMonitorEmpty');
+  const loading = document.getElementById('auditMonitorLoading');
+  box.innerHTML = ''; empty.style.display = 'none'; empty.textContent = 'No branches yet.';
+  loading.style.display = 'block';
+  db.ref('branchList').once('value').then(listSnap=>{
+    const list = listSnap.val() || {};
+    const codes = Object.keys(list);
+    if(!codes.length){ loading.style.display='none'; empty.style.display='block'; return null; }
+    return Promise.all(codes.map(code=>
+      db.ref('branches/'+code+'/audits').orderByKey().limitToLast(1).once('value').then(aSnap=>{
+        const byDate = aSnap.val() || {};
+        const dateKeys = Object.keys(byDate);
+        let last = null;
+        if(dateKeys.length){
+          const entries = Object.values(byDate[dateKeys[0]] || {});
+          entries.forEach(e=>{ if(!last || (e.timestamp||0) > (last.timestamp||0)) last = e; });
+        }
+        let flagged = 0;
+        if(last && last.items){
+          Object.values(last.items).forEach(it=>{ if(Math.abs(it.variance)>=0.001) flagged++; });
+        }
+        return { code, name: list[code].name || code,
+                 auditedBy: last ? last.auditedBy : null,
+                 timestamp: last ? last.timestamp : null,
+                 flagged };
+      })
+    ));
+  }).then(rows=>{
+    if(!rows) return; // empty-branchList case already handled above
+    const now = Date.now();
+    rows.forEach(r=>{ r.daysAgo = r.timestamp ? Math.floor((now-r.timestamp)/86400000) : null; });
+    // Never-audited branches first, then longest-since-audited, so whatever
+    // needs attention is what Norman sees without scrolling for it.
+    rows.sort((a,b)=>{
+      if(a.timestamp==null && b.timestamp==null) return a.name.localeCompare(b.name);
+      if(a.timestamp==null) return -1;
+      if(b.timestamp==null) return 1;
+      return a.timestamp - b.timestamp;
+    });
+    loading.style.display = 'none';
+    box.innerHTML = rows.map(r=>{
+      const stale = r.daysAgo==null || r.daysAgo >= 3;
+      const dateLine = r.timestamp
+        ? new Date(r.timestamp).toLocaleString('en-PH',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
+        : 'Never audited';
+      const agoLine = r.daysAgo==null ? '' : (r.daysAgo===0 ? 'Today' : r.daysAgo+' day'+(r.daysAgo===1?'':'s')+' ago');
+      const flagLine = r.timestamp
+        ? (r.flagged ? r.flagged+' item'+(r.flagged===1?'':'s')+' with variance' : 'All matched')
+        : '';
+      return `
+      <div class="card" style="border:2px solid ${stale?'var(--danger)':'var(--border)'};margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:800;">${stale?'⚠️ ':''}${escapeHtml(r.name)} <span style="color:var(--muted);font-weight:400;">(${escapeHtml(r.code)})</span></div>
+            <div style="font-size:13px;color:var(--muted);margin-top:2px;">Last audit: ${escapeHtml(dateLine)}${agoLine?' — '+escapeHtml(agoLine):''}</div>
+            ${r.auditedBy ? `<div style="font-size:13px;color:var(--muted);">By ${escapeHtml(r.auditedBy)} — ${escapeHtml(flagLine)}</div>` : ''}
+          </div>
+          <button class="btn-ghost" style="width:auto;padding:8px 16px;" onclick="openBranchForAudit('${r.code}')">Open →</button>
+        </div>
+      </div>`;
+    }).join('');
+  }).catch(e=>{
+    loading.style.display = 'none';
+    box.innerHTML = '';
+    empty.style.display = 'block';
+    empty.textContent = 'Could not load: ' + ((e && e.message) || e);
+  });
+}
+function openBranchForAudit(code){
+  selectBranch(code).then(()=>{ enterAuditorPinGate(); });
+}
+
 function sanitizeBranchCode(raw){
   return raw.trim().toUpperCase().replace(/[.#$\[\]\/\s]+/g,'-');
 }
@@ -1018,7 +1138,18 @@ function addBranch(){
 function selectBranch(code){
   currentBranchId = code;
   localStorage.setItem('chowtimeStockLastBranch', code);
-  Promise.all([
+  // Fix (Dec 27 2026): the Monitoring Log dropdown used to keep whatever
+  // item was selected on the PREVIOUS branch, and since re-applying a value
+  // in code doesn't fire onchange, the log table below it just kept showing
+  // that old branch's last-rendered rows under the new branch's heading.
+  // Reset both here so a branch switch always starts from a clean slate.
+  const histSel = document.getElementById('monHistItemSelect');
+  if(histSel) histSel.value = '';
+  const histTbody = document.getElementById('monHistTbody');
+  if(histTbody) histTbody.innerHTML = '';
+  const histEmpty = document.getElementById('monHistEmpty');
+  if(histEmpty) histEmpty.style.display = 'block';
+  return Promise.all([
     bref('config/branchName').once('value'),
     bref('config/shortageRate').once('value'),
     bref('config/ownerPin').once('value'),
@@ -2277,28 +2408,51 @@ function restoreItem(id){
 
 /* ---------- MONITORING SHEET (owner side) ---------- */
 let editingMonItemId = null;
+// Groups items by category (Dec 25 2026, Norman's request) — items with no
+// category yet (everything added before this field existed) fall into
+// "Iba pa", sorted last; every category's own items are alphabetical.
+function groupMonItemsByCategory(items, keys){
+  const groups = {};
+  keys.forEach(id=>{
+    const cat = String((items[id]||{}).category||'').trim() || 'Iba pa';
+    (groups[cat] = groups[cat]||[]).push(id);
+  });
+  const catNames = Object.keys(groups).sort((a,b)=>{
+    if(a==='Iba pa') return 1;
+    if(b==='Iba pa') return -1;
+    return a.localeCompare(b);
+  });
+  catNames.forEach(cat=>groups[cat].sort((a,b)=>String(items[a].name||'').localeCompare(String(items[b].name||''))));
+  return {catNames, groups};
+}
 function loadMonItemsTable(){
   gref('monItems').on('value', snap=>{
     monItems = snap.val() || {};
     populateMonItemSelect();
     const tbody = document.getElementById('monItemsTbody');
     if(!tbody) return;
-    const keys = Object.keys(monItems).sort((a,b)=>
-      String(monItems[a].name||'').localeCompare(String(monItems[b].name||'')));
+    const keys = Object.keys(monItems);
+    const {catNames, groups} = groupMonItemsByCategory(monItems, keys);
     document.getElementById('monItemsEmpty').style.display = keys.length?'none':'block';
-    tbody.innerHTML = keys.map(id=>{
-      const it = monItems[id];
-      return `<tr><td>${escapeHtml(it.name)}</td><td>${escapeHtml(it.unit||'')}</td>
-        <td class="item-actions">
-          <button class="btn-ghost" onclick="editMonItem('${id}')">Edit</button>
-          <button class="btn-danger" onclick="deleteMonItem('${id}')">Delete</button>
-        </td></tr>`;
-    }).join('');
+    tbody.innerHTML = keys.length ? catNames.map(cat=>`
+      <tr><td colspan="4" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>
+      ${groups[cat].map(id=>{
+        const it = monItems[id];
+        return `<tr><td>${escapeHtml(it.name)}</td><td>${escapeHtml(it.unit||'')}</td><td>${escapeHtml(it.category||'')}</td>
+          <td class="item-actions">
+            <button class="btn-ghost" onclick="editMonItem('${id}')">Edit</button>
+            <button class="btn-danger" onclick="deleteMonItem('${id}')">Delete</button>
+          </td></tr>`;
+      }).join('')}
+    `).join('') : '';
+    const catList = document.getElementById('monCatDatalist');
+    if(catList) catList.innerHTML = catNames.filter(c=>c!=='Iba pa').map(c=>`<option value="${escapeHtml(c)}">`).join('');
     const histSel = document.getElementById('monHistItemSelect');
     if(histSel){
       const prev = histSel.value;
+      const sortedKeys = keys.slice().sort((a,b)=>String(monItems[a].name||'').localeCompare(String(monItems[b].name||'')));
       histSel.innerHTML = '<option value="">Select item…</option>' +
-        keys.map(id=>`<option value="${id}">${escapeHtml(monItems[id].name)}</option>`).join('');
+        sortedKeys.map(id=>`<option value="${id}">${escapeHtml(monItems[id].name)}</option>`).join('');
       if(prev && monItems[prev]) histSel.value = prev;
     }
     // Keep the Overview table in step with the item catalog (e.g. a new
@@ -2315,8 +2469,8 @@ function loadMonStarterItems(){
   // branch may already have its own items (e.g. APF) and still want these
   // 4 added too — skips any name already present so repeat taps are safe.
   const starters = [
-    {name:'Rice', unit:'kg'}, {name:'Oil', unit:'L'},
-    {name:'Carrots', unit:'kg'}, {name:'Cabbage', unit:'kg'}
+    {name:'Rice', unit:'kg', category:'Raw Materials'}, {name:'Oil', unit:'L', category:'Raw Materials'},
+    {name:'Carrots', unit:'kg', category:'Raw Materials'}, {name:'Cabbage', unit:'kg', category:'Raw Materials'}
   ];
   const existingNames = Object.values(monItems).map(it=>String(it.name||'').trim().toLowerCase());
   const toAdd = starters.filter(s=>!existingNames.includes(s.name.toLowerCase()));
@@ -2328,17 +2482,19 @@ function loadMonStarterItems(){
 function addMonItem(){
   const name = document.getElementById('monItemName').value.trim();
   const unit = document.getElementById('monItemUnit').value.trim();
+  const category = document.getElementById('monItemCategory').value.trim();
   if(!name){ toast('Enter an item name'); return; }
   if(editingMonItemId){
-    gref('monItems/'+editingMonItemId).update({name, unit}).then(()=>{
+    gref('monItems/'+editingMonItemId).update({name, unit, category: category||null}).then(()=>{
       toast('Item updated');
       cancelEditMonItem();
     });
     return;
   }
-  gref('monItems').push().set({name, unit, createdAt: Date.now()}).then(()=>{
+  gref('monItems').push().set({name, unit, category: category||null, createdAt: Date.now()}).then(()=>{
     document.getElementById('monItemName').value='';
     document.getElementById('monItemUnit').value='';
+    document.getElementById('monItemCategory').value='';
     toast('Item added');
   });
 }
@@ -2347,6 +2503,7 @@ function editMonItem(id){
   editingMonItemId = id;
   document.getElementById('monItemName').value = it.name||'';
   document.getElementById('monItemUnit').value = it.unit||'';
+  document.getElementById('monItemCategory').value = it.category||'';
   document.getElementById('addMonItemBtn').textContent = 'Save Changes';
   document.getElementById('cancelEditMonItemWrap').style.display = 'block';
 }
@@ -2354,6 +2511,7 @@ function cancelEditMonItem(){
   editingMonItemId = null;
   document.getElementById('monItemName').value='';
   document.getElementById('monItemUnit').value='';
+  document.getElementById('monItemCategory').value='';
   document.getElementById('addMonItemBtn').textContent = '+ Add Item';
   document.getElementById('cancelEditMonItemWrap').style.display = 'none';
 }
@@ -2398,26 +2556,33 @@ function loadMonOverview(){
   bref('monLog').once('value').then(snap=>{
     const allLogs = snap.val() || {};
     const now = Date.now();
-    const rows = itemIds.map(id=>{
-      const item = monItems[id] || {};
+    const lastById = {};
+    itemIds.forEach(id=>{
       const log = allLogs[id] || {};
       let last = null;
       Object.values(log).forEach(e=>{ if(!last || (e.timestamp||0) > (last.timestamp||0)) last = e; });
-      return {id, name: item.name||'', unit: item.unit||'', last};
-    }).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
-    empty.style.display = rows.length ? 'none' : 'block';
-    tbody.innerHTML = rows.map(r=>{
-      if(!r.last){
-        return `<tr><td>${escapeHtml(r.name)}</td><td class="num">—</td><td>Wala pang entry</td>
-          <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="jumpToMonHist('${r.id}')">Tingnan</button></td></tr>`;
+      lastById[id] = last;
+    });
+    const {catNames, groups} = groupMonItemsByCategory(monItems, itemIds);
+    empty.style.display = itemIds.length ? 'none' : 'block';
+    const renderRow = id=>{
+      const item = monItems[id]||{};
+      const last = lastById[id];
+      if(!last){
+        return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">—</td><td>Wala pang entry</td>
+          <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="jumpToMonHist('${id}')">Tingnan</button></td></tr>`;
       }
-      const daysSince = Math.floor((now - (r.last.timestamp||now)) / 86400000);
+      const daysSince = Math.floor((now - (last.timestamp||now)) / 86400000);
       const stale = daysSince>=2 ? ` <span style="color:var(--danger);font-weight:700">⚠ ${daysSince}d</span>` : '';
-      return `<tr><td>${escapeHtml(r.name)}</td>
-        <td class="num">${fmt(r.last.end)} ${escapeHtml(r.unit)}</td>
-        <td>${escapeHtml(r.last.date||'')} ${escapeHtml(r.last.time||'')}${stale}</td>
-        <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="jumpToMonHist('${r.id}')">Tingnan</button></td></tr>`;
-    }).join('');
+      return `<tr><td>${escapeHtml(item.name||'')}</td>
+        <td class="num">${fmt(last.end)} ${escapeHtml(item.unit||'')}</td>
+        <td>${escapeHtml(last.date||'')} ${escapeHtml(last.time||'')}${stale}</td>
+        <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="jumpToMonHist('${id}')">Tingnan</button></td></tr>`;
+    };
+    tbody.innerHTML = itemIds.length ? catNames.map(cat=>`
+      <tr><td colspan="4" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>
+      ${groups[cat].map(renderRow).join('')}
+    `).join('') : '';
   });
 }
 function jumpToMonHist(id){
