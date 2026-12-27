@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261227-111500 -->
+<!-- BUILD:20261227-114000 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
@@ -14704,11 +14704,11 @@ function SettingsPage({db,user,showT,branches,companySettings,setCompanySettings
         h("div",{style:{fontSize:14,fontWeight:800,marginBottom:4}},
           "🎁 Loyalty Card program"),
         h("div",{style:{fontSize:12,color:C.muted,marginBottom:14,lineHeight:1.6}},
-          "Bawat qualifying visit (Buy1Get1 with Drink, max 1 lang bawat araw "+
-          "per card) ay nagdadagdag sa bilang na ito. Pag umabot sa target, "+
-          "may ma-u-unlock na Buy1Get2 reward sa susunod nilang bisita."),
+          "Every qualifying visit (Buy1Get1 with Drink, max 1 per day "+
+          "per card) adds to this count. Once it reaches the target, a "+
+          "Buy1Get2 reward unlocks on their next visit."),
         h("div",{style:{display:"flex",gap:8,alignItems:"center"}},
-          h("span",{style:{fontSize:13,color:C.muted}},"Visits needed bago mag-unlock ang reward:"),
+          h("span",{style:{fontSize:13,color:C.muted}},"Visits needed to unlock the reward:"),
           h("input",{type:"number",min:"2",max:"50",
             value:(companySettings.loyaltyVisitsRequired!==undefined
               ?companySettings.loyaltyVisitsRequired:5),
@@ -14728,7 +14728,7 @@ function SettingsPage({db,user,showT,branches,companySettings,setCompanySettings
         ),
         h("div",{style:{fontSize:11,color:C.muted,lineHeight:1.6,
           background:C.bg,borderRadius:9,padding:"11px 13px",marginTop:12}},
-          "I-tap ang Save para magamit agad sa susunod na Scan Loyalty Card sa Checkout.")
+          "Tap Save to apply this immediately on the next Scan Loyalty Card at Checkout.")
       )
     ),
 
@@ -17399,13 +17399,13 @@ function App(){
       setLoyaltyConfirmQualify(loyaltyBogoDrinkInCart);
       setLoyaltyMsg("");
     }catch(e){
-      setLoyaltyMsg("Error sa pagbasa ng card: "+((e&&e.message)||e));
+      setLoyaltyMsg("Error reading card: "+((e&&e.message)||e));
     }
     setLoyaltyBusy(false);
   };
   const loyaltyStartScan=async()=>{
     setLoyaltyMsg(""); setLoyaltyCard(null); setLoyaltyConfirmQualify(false); setLoyaltyFreeCartId(null);
-    if(!window.jsQR){ setLoyaltyMsg("Hindi pa na-load ang QR scanner — i-refresh ang page."); return; }
+    if(!window.jsQR){ setLoyaltyMsg("QR scanner hasn't loaded yet — please refresh the page."); return; }
     try{
       const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
       loyaltyStreamRef.current=stream;
@@ -17437,13 +17437,13 @@ function App(){
         loyaltyRafRef.current=requestAnimationFrame(tick);
       });
     }catch(e){
-      setLoyaltyMsg("Hindi ma-access ang camera: "+((e&&e.message)||e));
+      setLoyaltyMsg("Could not access the camera: "+((e&&e.message)||e));
     }
   };
   const loyaltyRecordOrApply=async()=>{
     if(!loyaltyCard||!loyaltyConfirmQualify||loyaltyBusy) return;
     if(loyaltyCard.rewardsAvailable&&!loyaltyFreeCartId){
-      setLoyaltyMsg("Pumili muna ng item na gagawing FREE.");
+      setLoyaltyMsg("Please select an item to make FREE first.");
       return;
     }
     setLoyaltyBusy(true);
@@ -17453,9 +17453,9 @@ function App(){
       if(loyaltyCard.rewardsAvailable){
         setCart(p=>p.map(i=>i.cartId===loyaltyFreeCartId?{...i,rewardFree:true,rewardCode:loyaltyCard.code}:i));
         await setDoc(cref,{visits:0,rewardsAvailable:false,lastVisitDate:today},{merge:true});
-        setLoyaltyMsg("🎁 Na-apply ang reward — libre na ang napiling item.");
+        setLoyaltyMsg("🎁 Reward applied — the selected item is now free.");
       } else if(loyaltyCard.lastVisitDate===today){
-        setLoyaltyMsg("Nacount na ang visit ng card na ito ngayong araw.");
+        setLoyaltyMsg("This card's visit was already counted today.");
       } else {
         const visitsNeeded=Math.max(2,Number(companySettings.loyaltyVisitsRequired)||5);
         const newVisits=(loyaltyCard.visits||0)+1;
@@ -17466,7 +17466,7 @@ function App(){
           lastVisitDate:today
         },{merge:true});
         setLoyaltyMsg(hitReward
-          ? "🎉 "+visitsNeeded+" visits! May reward na available sa susunod nilang bisita."
+          ? "🎉 "+visitsNeeded+" visits! A reward will be available on their next visit."
           : "Visit recorded: "+newVisits+"/"+visitsNeeded+".");
       }
       setLoyaltyCard(null);
@@ -18781,7 +18781,7 @@ function App(){
             loyaltyScanning&&h("div",{style:{textAlign:"center"}},
               h("video",{ref:loyaltyVideoRef,playsInline:true,muted:true,style:{width:"100%",maxHeight:220,borderRadius:8,background:"#000"}}),
               h("canvas",{ref:loyaltyCanvasRef,style:{display:"none"}}),
-              h("div",{style:{fontSize:13,color:C.muted,marginTop:4}},"Ihaharap ang QR sa camera…"),
+              h("div",{style:{fontSize:13,color:C.muted,marginTop:4}},"Show the QR code to the camera…"),
               h("button",{onClick:loyaltyClosePanel,style:{marginTop:6,padding:"6px 12px",borderRadius:8,border:"1px solid "+C.border,background:"#fff",fontWeight:700,fontSize:13,cursor:"pointer"}},"Cancel")
             ),
             !loyaltyScanning&&loyaltyBusy&&h("div",{style:{fontSize:13,color:C.muted,textAlign:"center",padding:"8px 0"}},"Loading…"),
@@ -18789,14 +18789,14 @@ function App(){
               h("div",{style:{fontSize:13,fontWeight:700,marginBottom:4}},
                 "Card "+loyaltyCard.code+" — "+loyaltyCard.visits+"/"+Math.max(2,Number(companySettings.loyaltyVisitsRequired)||5)+" visits"),
               loyaltyCard.rewardsAvailable&&h("div",{style:{background:"#FFF8E1",border:"1px solid #FFD700",borderRadius:8,padding:"7px 9px",marginBottom:6,fontSize:13,fontWeight:700,color:"#5A4600"}},
-                "🎉 May reward na available — Buy1 Get2 (with drink)"),
+                "🎉 Reward available — Buy1 Get2 (with drink)"),
               h("label",{style:{display:"flex",alignItems:"center",gap:6,fontSize:13,marginBottom:6,cursor:"pointer"}},
                 h("input",{type:"checkbox",checked:loyaltyConfirmQualify,onChange:e=>setLoyaltyConfirmQualify(e.target.checked)}),
-                "✅ Buy1Get1 with Drink ang bilin"
-                +(loyaltyBogoDrinkInCart?" (na-detect sa cart)":"")
+                "✅ Order qualifies: Buy1Get1 with Drink"
+                +(loyaltyBogoDrinkInCart?" (detected in cart)":"")
               ),
               loyaltyCard.rewardsAvailable&&h("div",{style:{marginBottom:6}},
-                h("div",{style:{fontSize:13,color:C.muted,marginBottom:4}},"Piliin kung aling item ang gagawing FREE:"),
+                h("div",{style:{fontSize:13,color:C.muted,marginBottom:4}},"Select which item will be FREE:"),
                 cart.filter(i=>!i.rewardFree).map((i,idx)=>h("label",{key:idx,style:{display:"flex",alignItems:"center",gap:6,fontSize:13,padding:"4px 0",cursor:"pointer"}},
                   h("input",{type:"radio",name:"loyaltyFreeItem",checked:loyaltyFreeCartId===i.cartId,onChange:()=>setLoyaltyFreeCartId(i.cartId)}),
                   i.qty+"x "+i.name+(i.variant?" ("+i.variant+")":"")
@@ -18810,7 +18810,7 @@ function App(){
                     background:(!loyaltyConfirmQualify||(loyaltyCard.rewardsAvailable&&!loyaltyFreeCartId))?C.border:C.primary,
                     color:(!loyaltyConfirmQualify||(loyaltyCard.rewardsAvailable&&!loyaltyFreeCartId))?C.muted:"#fff",
                     fontWeight:800,fontSize:13,cursor:"pointer"}},
-                  loyaltyCard.rewardsAvailable?"🎁 I-apply ang Reward":"✅ I-record ang Visit"),
+                  loyaltyCard.rewardsAvailable?"🎁 Apply Reward":"✅ Record Visit"),
                 h("button",{onClick:loyaltyClosePanel,style:{padding:"8px 12px",borderRadius:8,border:"1px solid "+C.border,background:"#fff",fontWeight:700,fontSize:13,cursor:"pointer"}},"Close")
               )
             ),
