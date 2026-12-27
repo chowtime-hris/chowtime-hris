@@ -11,10 +11,12 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23C8151B'/%3E%3Ctext x='256' y='330' font-family='Arial' font-size='230' font-weight='900' fill='white' text-anchor='middle'%3ECT%3C/text%3E%3C/svg%3E"/>
 <link rel="manifest" href="chowtime.webmanifest"/>
-<!-- BUILD:20261221-205600 -->
+<!-- BUILD:20261227-111500 -->
 <!-- React UMD DEV - full error messages -->
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
+<!-- jsQR — pure-JS QR decoder for the Loyalty Card camera scan, no build step needed -->
+<script crossorigin src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script type="importmap">
 {
   "imports": {
@@ -14381,7 +14383,7 @@ function SettingsPage({db,user,showT,branches,companySettings,setCompanySettings
   return h("div",{style:{maxWidth:660}},
     h(SectionHeader,{title:"Settings"}),
     h("div",{style:{display:"flex",gap:0,marginBottom:14,borderBottom:"2px solid "+C.border}},
-      T("print","🖨️ Print & Printer"),T("company","🏢 Company"),T("branches","🏪 Branches"),T("cats","📦 Inv. Categories"),T("costing","💰 Costing"),T("perms","🔐 Permissions")),
+      T("print","🖨️ Print & Printer"),T("company","🏢 Company"),T("branches","🏪 Branches"),T("cats","📦 Inv. Categories"),T("costing","💰 Costing"),T("loyalty","🎁 Loyalty"),T("perms","🔐 Permissions")),
 
     // Where cost of goods comes from. The BOM only knows the ingredients
     // someone wrote into it — packaging, oil, gas and condiments usually are
@@ -14691,6 +14693,45 @@ function SettingsPage({db,user,showT,branches,companySettings,setCompanySettings
     ),
 
     tab==="cats"&&h(InvCatsTab,{db,showT}),
+
+    // Loyalty Card program — Dec 2026, Norman's request: how many qualifying
+    // visits (Buy1Get1 w/ Drink, max 1 counted per card per day) before the
+    // card earns the Buy1Get2 reward. Stored on companySettings so it's one
+    // number for the whole company, editable without touching code.
+    tab==="loyalty"&&h("div",{style:{display:"flex",flexDirection:"column",gap:14}},
+      h("div",{style:{background:"#fff",border:"1px solid "+C.border,
+        borderRadius:12,padding:"16px 18px"}},
+        h("div",{style:{fontSize:14,fontWeight:800,marginBottom:4}},
+          "🎁 Loyalty Card program"),
+        h("div",{style:{fontSize:12,color:C.muted,marginBottom:14,lineHeight:1.6}},
+          "Bawat qualifying visit (Buy1Get1 with Drink, max 1 lang bawat araw "+
+          "per card) ay nagdadagdag sa bilang na ito. Pag umabot sa target, "+
+          "may ma-u-unlock na Buy1Get2 reward sa susunod nilang bisita."),
+        h("div",{style:{display:"flex",gap:8,alignItems:"center"}},
+          h("span",{style:{fontSize:13,color:C.muted}},"Visits needed bago mag-unlock ang reward:"),
+          h("input",{type:"number",min:"2",max:"50",
+            value:(companySettings.loyaltyVisitsRequired!==undefined
+              ?companySettings.loyaltyVisitsRequired:5),
+            onChange:e=>setCompanySettings(p=>Object.assign({},p,
+              {loyaltyVisitsRequired:e.target.value})),
+            style:{width:70,padding:"8px",border:"1px solid "+C.border,
+              borderRadius:7,fontSize:14,fontWeight:800,textAlign:"center",
+              outline:"none",boxSizing:"border-box"}}),
+          h("button",{onClick:()=>{
+              const v=Math.max(2,Math.round(Number(companySettings.loyaltyVisitsRequired)||5));
+              setCompanySettings(p=>Object.assign({},p,{loyaltyVisitsRequired:v}));
+              save("Loyalty program set to "+v+" visits",{loyaltyVisitsRequired:v});
+            },
+            style:{padding:"8px 16px",borderRadius:7,border:"none",
+              background:C.primary,color:"#fff",fontWeight:800,fontSize:13,cursor:"pointer"}},
+            "Save")
+        ),
+        h("div",{style:{fontSize:11,color:C.muted,lineHeight:1.6,
+          background:C.bg,borderRadius:9,padding:"11px 13px",marginTop:12}},
+          "I-tap ang Save para magamit agad sa susunod na Scan Loyalty Card sa Checkout.")
+      )
+    ),
+
     tab==="perms"&&h(PermissionsTab,{db,showT,companySettings,setCompanySettings})
   );
 }
@@ -16116,6 +16157,21 @@ function App(){
   const [chkPay,setChkPay]=useState("cash");
   const [chkStep,setChkStep]=useState(1);   // 1 = type+payment, 2 = cash+extras
   const [chkCash,setChkCash]=useState("");
+  // Loyalty Card (Dec 2026, Norman's request): card is a bearer QR code, not
+  // tied to any customer identity — whoever scans it keeps the progress.
+  // loyaltyCard holds {code, visits, rewardsAvailable, lastVisitDate} once a
+  // QR has been decoded and looked up; everything else is scan/UI state.
+  const [loyaltyPanelOpen,setLoyaltyPanelOpen]=useState(false);
+  const [loyaltyScanning,setLoyaltyScanning]=useState(false);
+  const [loyaltyCard,setLoyaltyCard]=useState(null);
+  const [loyaltyConfirmQualify,setLoyaltyConfirmQualify]=useState(false);
+  const [loyaltyFreeCartId,setLoyaltyFreeCartId]=useState(null);
+  const [loyaltyBusy,setLoyaltyBusy]=useState(false);
+  const [loyaltyMsg,setLoyaltyMsg]=useState("");
+  const loyaltyVideoRef=useRef(null);
+  const loyaltyCanvasRef=useRef(null);
+  const loyaltyStreamRef=useRef(null);
+  const loyaltyRafRef=useRef(null);
   // Modals & forms
   const [modal,setModal]=useState(null);
   const [curOrd,setCurOrd]=useState(null);
@@ -17160,6 +17216,10 @@ function App(){
   // in an open cart before this existed) — same price model ItemCustomizer
   // uses when an item is first added, just re-run here on demand.
   const getPriceByType=( item)=>{
+    // Loyalty reward — this exact line was tapped "FREE" at checkout (still
+    // deducts from stock like any other sale — see BOM deduct below, which
+    // keys off qty/optionRefs, never price).
+    if( item.rewardFree) return 0;
     if(priceType==="retail") return  item.unitPrice|| item.basePrice||0;
     const src=(menuWithOverrides||[]).find(m=>m.id=== item.id);
     if(!src) return  item.unitPrice|| item.basePrice||0;
@@ -17221,7 +17281,7 @@ function App(){
   },[autoPriceType]);
   const priceMultiplier=1; // kept for compatibility
   // one place for a line's money value (incl. premium-pick upcharges)
-  const lineAmt=(i)=>getPriceByType(i)*(i.qty||1)
+  const lineAmt=(i)=>i.rewardFree ? 0 : getPriceByType(i)*(i.qty||1)
     +(i.freebies||[]).reduce((a,f)=>a+((f.priceAdd||0)*(f.qty||0)),0);
   const cartTotal=cart.reduce((s,i)=>s+lineAmt(i),0);
   const cartCount=cart.reduce((s,i)=>s+i.qty,0);
@@ -17310,6 +17370,113 @@ function App(){
   // ── CART ACTIONS ─────────────────────────────────────────
   const addToCart=ci=>{setCart(p=>[...p,ci]);setCustomizing(null);showT(ci.name+" added!");};
   const rmCart=cid=>setCart(p=>p.filter(i=>i.cartId!==cid));
+
+  // ── LOYALTY CARD (bearer QR, Dec 2026) ──────────────────────────────
+  // Qualifying purchase = a BOGO line whose chosen variant mentions "Drink"
+  // (covers both Rice Toppings "Solo/+Drink" and Silog Meals alike — the
+  // menu never uses the literal text "BOGO w/ Drink", it's just "+Drink").
+  const loyaltyBogoDrinkInCart=cart.some(i=>i.isBogo&&/drink/i.test(String(i.variant||"")));
+  const loyaltyStopScan=()=>{
+    if(loyaltyRafRef.current){ cancelAnimationFrame(loyaltyRafRef.current); loyaltyRafRef.current=null; }
+    if(loyaltyStreamRef.current){ loyaltyStreamRef.current.getTracks().forEach(t=>t.stop()); loyaltyStreamRef.current=null; }
+    setLoyaltyScanning(false);
+  };
+  const loyaltyClosePanel=()=>{
+    loyaltyStopScan();
+    setLoyaltyPanelOpen(false);
+    setLoyaltyCard(null);
+    setLoyaltyConfirmQualify(false);
+    setLoyaltyFreeCartId(null);
+    setLoyaltyMsg("");
+  };
+  const loyaltyOnCodeScanned=async(code)=>{
+    setLoyaltyBusy(true);
+    try{
+      const cref=doc(db,"loyalty_cards",code);
+      const snap=await getDoc(cref);
+      const data=snap.exists()?snap.data():{visits:0,rewardsAvailable:false,lastVisitDate:null};
+      setLoyaltyCard({code,visits:data.visits||0,rewardsAvailable:!!data.rewardsAvailable,lastVisitDate:data.lastVisitDate||null});
+      setLoyaltyConfirmQualify(loyaltyBogoDrinkInCart);
+      setLoyaltyMsg("");
+    }catch(e){
+      setLoyaltyMsg("Error sa pagbasa ng card: "+((e&&e.message)||e));
+    }
+    setLoyaltyBusy(false);
+  };
+  const loyaltyStartScan=async()=>{
+    setLoyaltyMsg(""); setLoyaltyCard(null); setLoyaltyConfirmQualify(false); setLoyaltyFreeCartId(null);
+    if(!window.jsQR){ setLoyaltyMsg("Hindi pa na-load ang QR scanner — i-refresh ang page."); return; }
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+      loyaltyStreamRef.current=stream;
+      setLoyaltyScanning(true);
+      requestAnimationFrame(()=>{
+        const v=loyaltyVideoRef.current;
+        if(!v){ loyaltyStopScan(); return; }
+        v.srcObject=stream;
+        v.play().catch(()=>{});
+        const tick=()=>{
+          const vid=loyaltyVideoRef.current, cv=loyaltyCanvasRef.current;
+          if(!vid||!cv){ return; } // panel closed mid-scan
+          if(vid.readyState!==vid.HAVE_ENOUGH_DATA){
+            loyaltyRafRef.current=requestAnimationFrame(tick);
+            return;
+          }
+          cv.width=vid.videoWidth; cv.height=vid.videoHeight;
+          const ctx=cv.getContext("2d");
+          ctx.drawImage(vid,0,0,cv.width,cv.height);
+          const imgData=ctx.getImageData(0,0,cv.width,cv.height);
+          const found=window.jsQR(imgData.data,imgData.width,imgData.height);
+          if(found&&found.data){
+            loyaltyStopScan();
+            loyaltyOnCodeScanned(found.data.trim());
+            return;
+          }
+          loyaltyRafRef.current=requestAnimationFrame(tick);
+        };
+        loyaltyRafRef.current=requestAnimationFrame(tick);
+      });
+    }catch(e){
+      setLoyaltyMsg("Hindi ma-access ang camera: "+((e&&e.message)||e));
+    }
+  };
+  const loyaltyRecordOrApply=async()=>{
+    if(!loyaltyCard||!loyaltyConfirmQualify||loyaltyBusy) return;
+    if(loyaltyCard.rewardsAvailable&&!loyaltyFreeCartId){
+      setLoyaltyMsg("Pumili muna ng item na gagawing FREE.");
+      return;
+    }
+    setLoyaltyBusy(true);
+    try{
+      const today=localDate();
+      const cref=doc(db,"loyalty_cards",loyaltyCard.code);
+      if(loyaltyCard.rewardsAvailable){
+        setCart(p=>p.map(i=>i.cartId===loyaltyFreeCartId?{...i,rewardFree:true,rewardCode:loyaltyCard.code}:i));
+        await setDoc(cref,{visits:0,rewardsAvailable:false,lastVisitDate:today},{merge:true});
+        setLoyaltyMsg("🎁 Na-apply ang reward — libre na ang napiling item.");
+      } else if(loyaltyCard.lastVisitDate===today){
+        setLoyaltyMsg("Nacount na ang visit ng card na ito ngayong araw.");
+      } else {
+        const visitsNeeded=Math.max(2,Number(companySettings.loyaltyVisitsRequired)||5);
+        const newVisits=(loyaltyCard.visits||0)+1;
+        const hitReward=newVisits>=visitsNeeded;
+        await setDoc(cref,{
+          visits:hitReward?0:newVisits,
+          rewardsAvailable:hitReward,
+          lastVisitDate:today
+        },{merge:true});
+        setLoyaltyMsg(hitReward
+          ? "🎉 "+visitsNeeded+" visits! May reward na available sa susunod nilang bisita."
+          : "Visit recorded: "+newVisits+"/"+visitsNeeded+".");
+      }
+      setLoyaltyCard(null);
+      setLoyaltyConfirmQualify(false);
+      setLoyaltyFreeCartId(null);
+    }catch(e){
+      setLoyaltyMsg("Error: "+((e&&e.message)||e));
+    }
+    setLoyaltyBusy(false);
+  };
   // FIX: old code froze lineTotal at unitPrice for BOGO -> 4 BOGO billed as 1.
   // Also rescales freebie picks so count always matches qty.
   // Shared by both the +/- stepper (chgQty, relative) and the typed-quantity
@@ -17619,9 +17786,10 @@ function App(){
         discounted:discAll?discRate>0:discTargets.includes(i.cartId),
         takeout:isTO(i),partialTO:isPartial(i),toQty:lineTOQty(i),
         unitPrice:getPriceByType(i),
-        lineTotal:getPriceByType(i)*(i.qty||1)
+        lineTotal:i.rewardFree ? 0 : getPriceByType(i)*(i.qty||1)
           +(i.freebies||[]).reduce((a,f)=>a+((f.priceAdd||0)*(f.qty||0)),0),
-        isBogo:i.isBogo||false,promo:i.promo||"",note:i.note||""})),
+        isBogo:i.isBogo||false,promo:i.promo||"",note:i.note||"",
+        rewardFree:i.rewardFree||false,rewardCode:i.rewardCode||null})),
       subtotal:chkSub,discAmt:chkDiscAmt,
       discType:{id:chkDisc.id,label:chkDisc.label,rate:discRate,
         amountOff:Number(chkDisc.amountOff)||0,fromMain:!!chkDisc.fromMain},
@@ -17961,6 +18129,7 @@ function App(){
       setCart([]);setChkCash("");setChkCust("");setChkTable("");
       setChkDisc(DISCS[0]);setChkDiscId("");setChkPay("cash");
       setChkSplit(false);setChkSplitRows([{method:"gcash",amount:""}]);
+      loyaltyClosePanel();
       setCartOpen(false);setModal("receipt");
       // Cash drawer opens on its own for cash sales, before the receipt is
       // even printed — the cashier needs it open to make change.
@@ -18544,11 +18713,11 @@ function App(){
 
   // ── CHECKOUT MODAL ───────────────────────────────────────
   // ── CHECKOUT MODAL ───────────────────────────────────────
-  const CheckoutModal=()=>h("div",{style:{position:"fixed",inset:0,background:"rgba(0,0,0,.6)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:890},onClick:e=>e.target===e.currentTarget&&setModal(null)},
+  const CheckoutModal=()=>h("div",{style:{position:"fixed",inset:0,background:"rgba(0,0,0,.6)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:890},onClick:e=>e.target===e.currentTarget&&(loyaltyClosePanel(),setModal(null))},
     h("div",{style:{background:"#fff",width:"100%",maxWidth:490,borderRadius:"20px 20px 0 0",maxHeight:"84vh",display:"flex",flexDirection:"column"}},
       h("div",{style:{padding:"13px 18px 11px",borderBottom:"1px solid "+C.border,display:"flex",justifyContent:"space-between"}},
         h("b",{style:{fontSize:14}},"💳 Checkout"),
-        h("button",{onClick:()=>setModal(null),style:{width:26,height:26,borderRadius:"50%",background:C.bg,border:"none",fontSize:16,cursor:"pointer"}},"×")
+        h("button",{onClick:()=>{loyaltyClosePanel();setModal(null);},style:{width:26,height:26,borderRadius:"50%",background:C.bg,border:"none",fontSize:16,cursor:"pointer"}},"×")
       ),
       h("div",{style:{flex:1,overflowY:"auto",padding:"12px 18px"}},
         // Summary
@@ -18577,7 +18746,7 @@ function App(){
           cart.map((i,idx)=>h("div",{key:idx,style:{display:"flex",gap:8,padding:"6px 0",borderBottom:"1px solid #F0F0F0",alignItems:"flex-start"}},
             h("span",{style:{fontSize:15,flexShrink:0}},i.emoji),
             h("div",{style:{flex:1}},
-              h("div",{style:{fontSize:13,fontWeight:700}},i.qty+"x "+i.name,i.isBogo&&h("span",{style:{background:C.primary,color:"#fff",fontSize:13,padding:"1px 5px",borderRadius:20,marginLeft:4}},"BOGO")),
+              h("div",{style:{fontSize:13,fontWeight:700}},i.qty+"x "+i.name,i.isBogo&&h("span",{style:{background:C.primary,color:"#fff",fontSize:13,padding:"1px 5px",borderRadius:20,marginLeft:4}},"BOGO"),i.rewardFree&&h("span",{style:{background:"#FFD700",color:"#5A4600",fontSize:13,fontWeight:900,padding:"1px 5px",borderRadius:20,marginLeft:4}},"🎁 FREE — Loyalty")),
               i.variant&&h("div",{style:{fontSize:14,color:C.muted}},"📦 "+i.variant),
               i.options?.length>0&&h("div",{style:{fontSize:14,color:C.muted}},"✓ "+i.options.join(" · ")),
               (i.freebies||[]).map((f,fi)=>h("div",{key:fi,style:{fontSize:14,color:C.primary,fontWeight:700}},
@@ -18596,6 +18765,60 @@ function App(){
                 "₱"+peso(i.lineTotal))
             )
           ))
+        ),
+        // Loyalty Card — bearer QR card, Dec 2026. Scan → shows visits/reward
+        // status → cashier confirms the order qualifies (Buy1Get1 w/ Drink)
+        // → records the visit, or (if a reward is already banked) picks
+        // which cart line becomes the free item.
+        chkStep===1&&h("div",{style:{marginBottom:11,background:C.bg,borderRadius:10,padding:"10px 11px"}},
+          h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center"}},
+            h("div",{style:{fontSize:14,fontWeight:800,color:C.muted,letterSpacing:1}},"LOYALTY CARD"),
+            !loyaltyPanelOpen&&h("button",{onClick:()=>{setLoyaltyPanelOpen(true);loyaltyStartScan();},
+              style:{padding:"6px 12px",borderRadius:8,border:"none",background:C.primary,color:"#fff",fontWeight:700,fontSize:13,cursor:"pointer"}},
+              "📷 Scan Loyalty Card")
+          ),
+          loyaltyPanelOpen&&h("div",{style:{marginTop:8}},
+            loyaltyScanning&&h("div",{style:{textAlign:"center"}},
+              h("video",{ref:loyaltyVideoRef,playsInline:true,muted:true,style:{width:"100%",maxHeight:220,borderRadius:8,background:"#000"}}),
+              h("canvas",{ref:loyaltyCanvasRef,style:{display:"none"}}),
+              h("div",{style:{fontSize:13,color:C.muted,marginTop:4}},"Ihaharap ang QR sa camera…"),
+              h("button",{onClick:loyaltyClosePanel,style:{marginTop:6,padding:"6px 12px",borderRadius:8,border:"1px solid "+C.border,background:"#fff",fontWeight:700,fontSize:13,cursor:"pointer"}},"Cancel")
+            ),
+            !loyaltyScanning&&loyaltyBusy&&h("div",{style:{fontSize:13,color:C.muted,textAlign:"center",padding:"8px 0"}},"Loading…"),
+            !loyaltyScanning&&!loyaltyBusy&&loyaltyCard&&h("div",null,
+              h("div",{style:{fontSize:13,fontWeight:700,marginBottom:4}},
+                "Card "+loyaltyCard.code+" — "+loyaltyCard.visits+"/"+Math.max(2,Number(companySettings.loyaltyVisitsRequired)||5)+" visits"),
+              loyaltyCard.rewardsAvailable&&h("div",{style:{background:"#FFF8E1",border:"1px solid #FFD700",borderRadius:8,padding:"7px 9px",marginBottom:6,fontSize:13,fontWeight:700,color:"#5A4600"}},
+                "🎉 May reward na available — Buy1 Get2 (with drink)"),
+              h("label",{style:{display:"flex",alignItems:"center",gap:6,fontSize:13,marginBottom:6,cursor:"pointer"}},
+                h("input",{type:"checkbox",checked:loyaltyConfirmQualify,onChange:e=>setLoyaltyConfirmQualify(e.target.checked)}),
+                "✅ Buy1Get1 with Drink ang bilin"
+                +(loyaltyBogoDrinkInCart?" (na-detect sa cart)":"")
+              ),
+              loyaltyCard.rewardsAvailable&&h("div",{style:{marginBottom:6}},
+                h("div",{style:{fontSize:13,color:C.muted,marginBottom:4}},"Piliin kung aling item ang gagawing FREE:"),
+                cart.filter(i=>!i.rewardFree).map((i,idx)=>h("label",{key:idx,style:{display:"flex",alignItems:"center",gap:6,fontSize:13,padding:"4px 0",cursor:"pointer"}},
+                  h("input",{type:"radio",name:"loyaltyFreeItem",checked:loyaltyFreeCartId===i.cartId,onChange:()=>setLoyaltyFreeCartId(i.cartId)}),
+                  i.qty+"x "+i.name+(i.variant?" ("+i.variant+")":"")
+                ))
+              ),
+              loyaltyMsg&&h("div",{style:{fontSize:13,color:C.primary,fontWeight:700,marginBottom:6}},loyaltyMsg),
+              h("div",{style:{display:"flex",gap:6}},
+                h("button",{onClick:loyaltyRecordOrApply,
+                  disabled:!loyaltyConfirmQualify||(loyaltyCard.rewardsAvailable&&!loyaltyFreeCartId)||loyaltyBusy,
+                  style:{flex:1,padding:"8px 0",borderRadius:8,border:"none",
+                    background:(!loyaltyConfirmQualify||(loyaltyCard.rewardsAvailable&&!loyaltyFreeCartId))?C.border:C.primary,
+                    color:(!loyaltyConfirmQualify||(loyaltyCard.rewardsAvailable&&!loyaltyFreeCartId))?C.muted:"#fff",
+                    fontWeight:800,fontSize:13,cursor:"pointer"}},
+                  loyaltyCard.rewardsAvailable?"🎁 I-apply ang Reward":"✅ I-record ang Visit"),
+                h("button",{onClick:loyaltyClosePanel,style:{padding:"8px 12px",borderRadius:8,border:"1px solid "+C.border,background:"#fff",fontWeight:700,fontSize:13,cursor:"pointer"}},"Close")
+              )
+            ),
+            !loyaltyScanning&&!loyaltyBusy&&!loyaltyCard&&loyaltyMsg&&h("div",null,
+              h("div",{style:{fontSize:13,color:"#C8151B",marginBottom:6}},loyaltyMsg),
+              h("button",{onClick:loyaltyClosePanel,style:{padding:"6px 12px",borderRadius:8,border:"1px solid "+C.border,background:"#fff",fontWeight:700,fontSize:13,cursor:"pointer"}},"Close")
+            )
+          )
         ),
         // Order type
         chkStep===1&&h("div",{style:{marginBottom:10}},
@@ -19019,6 +19242,7 @@ function App(){
             onClick:()=>{
               if(!confirm("Cancel this transaction? The order will be lost."))return;
               setCart([]);setChkCash("");setChkDiscTargets([]);setChkToTargets([]);
+              loyaltyClosePanel();
               setModal(null);
               showT("Transaction cancelled","warn");
             },
