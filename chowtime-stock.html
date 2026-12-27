@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261227-153500 -->
+<!-- BUILD:20261227-154500 -->
 </head>
 <body>
 
@@ -225,10 +225,16 @@
   </div>
 </main>
 
-<main id="mainAuditMonitor" class="narrow" style="display:none;">
+<main id="mainAuditMonitor" style="display:none;max-width:1500px;">
   <div class="card">
     <h2>📊 Audit Monitor — All Branches</h2>
     <p class="sub">Last Auditor Count submitted per branch, at a glance — branches needing attention are listed first.</p>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px;">
+      <label style="margin:0;">Date:</label>
+      <input type="date" id="auditMonitorDateInput" style="width:auto;">
+      <button class="btn-ghost" style="width:auto;padding:8px 14px;" onclick="loadAuditMonitorForDate()">View This Date</button>
+      <button class="btn-ghost" style="width:auto;padding:8px 14px;" onclick="loadAuditMonitor()">Show Most Recent</button>
+    </div>
     <div id="auditMonitorBox"></div>
     <div id="auditMonitorEmpty" class="empty" style="display:none;">No branches yet.</div>
     <div id="auditMonitorLoading" class="empty">Loading…</div>
@@ -1061,8 +1067,26 @@ function checkAuditMonitorPassword(){
 let auditMonitorRows = {};
 // Monitoring Sheet's item catalog is shared/global across branches.
 let monItemsCatalogCache = {};
+// 'latest' (default: whatever each branch's most recent audit ever is) or
+// 'date' (locked to one specific calendar date, set via the date picker).
+let auditMonitorMode = 'latest';
+let auditMonitorDate = null;
 
 function loadAuditMonitor(){
+  auditMonitorMode = 'latest';
+  auditMonitorDate = null;
+  const dateInput = document.getElementById('auditMonitorDateInput');
+  if(dateInput){ dateInput.max = todayStr(); if(!dateInput.value) dateInput.value = todayStr(); }
+  loadAuditMonitorData();
+}
+function loadAuditMonitorForDate(){
+  const val = document.getElementById('auditMonitorDateInput').value;
+  if(!val){ toast('Pumili muna ng date.'); return; }
+  auditMonitorMode = 'date';
+  auditMonitorDate = val;
+  loadAuditMonitorData();
+}
+function loadAuditMonitorData(){
   const box = document.getElementById('auditMonitorBox');
   const empty = document.getElementById('auditMonitorEmpty');
   const loading = document.getElementById('auditMonitorLoading');
@@ -1076,13 +1100,22 @@ function loadAuditMonitor(){
     monItemsCatalogCache = monCatSnap.val() || {};
     const codes = Object.keys(list);
     if(!codes.length){ loading.style.display='none'; empty.style.display='block'; return null; }
-    return Promise.all(codes.map(code=>
-      Promise.all([
-        db.ref('branches/'+code+'/audits').orderByKey().limitToLast(1).once('value'),
+    return Promise.all(codes.map(code=>{
+      // In 'date' mode, read that exact date's node directly instead of
+      // asking Firebase for whichever date was last — so a day with no
+      // audit correctly shows as "none", not silently falls back to an
+      // older one.
+      const auditFetch = auditMonitorMode==='date'
+        ? db.ref('branches/'+code+'/audits/'+auditMonitorDate).once('value').then(s=>{
+            const v = s.val();
+            return v ? {[auditMonitorDate]: v} : {};
+          })
+        : db.ref('branches/'+code+'/audits').orderByKey().limitToLast(1).once('value').then(s=>s.val()||{});
+      return Promise.all([
+        auditFetch,
         db.ref('branches/'+code+'/items').once('value'),
         db.ref('branches/'+code+'/monLog').once('value')
-      ]).then(([aSnap, itemsSnap, monLogSnap])=>{
-        const byDate = aSnap.val() || {};
+      ]).then(([byDate, itemsSnap, monLogSnap])=>{
         const dateKeys = Object.keys(byDate);
         let last = null;
         if(dateKeys.length){
@@ -1100,24 +1133,33 @@ function loadAuditMonitor(){
                  auditItems: last ? (last.items||null) : null,
                  itemsCatalog: itemsSnap.val() || {},
                  monLog: monLogSnap.val() || {} };
-      })
-    ));
+      });
+    }));
   }).then(rows=>{
     if(!rows) return; // empty-branchList case already handled above
     const now = Date.now();
     rows.forEach(r=>{ r.daysAgo = r.timestamp ? Math.floor((now-r.timestamp)/86400000) : null; });
-    // Never-audited branches first, then longest-since-audited, so whatever
-    // needs attention is what Norman sees without scrolling for it.
-    rows.sort((a,b)=>{
-      if(a.timestamp==null && b.timestamp==null) return a.name.localeCompare(b.name);
-      if(a.timestamp==null) return -1;
-      if(b.timestamp==null) return 1;
-      return a.timestamp - b.timestamp;
-    });
+    if(auditMonitorMode==='date'){
+      // Fixed date, so just group submitted-first then alphabetical —
+      // "days ago" doesn't apply here.
+      rows.sort((a,b)=> (b.timestamp!=null) - (a.timestamp!=null) || a.name.localeCompare(b.name));
+    } else {
+      // Never-audited branches first, then longest-since-audited, so
+      // whatever needs attention is what Norman sees without scrolling.
+      rows.sort((a,b)=>{
+        if(a.timestamp==null && b.timestamp==null) return a.name.localeCompare(b.name);
+        if(a.timestamp==null) return -1;
+        if(b.timestamp==null) return 1;
+        return a.timestamp - b.timestamp;
+      });
+    }
     auditMonitorRows = {};
     rows.forEach(r=>{ auditMonitorRows[r.code] = r; });
     loading.style.display = 'none';
-    box.innerHTML = renderAuditMonitorSummaryTable(rows) + rows.map(renderBranchReportCard).join('');
+    box.innerHTML = renderAuditMonitorSummaryTable(rows) +
+      `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:18px;align-items:start;">` +
+      rows.map(renderBranchReportCard).join('') +
+      `</div>`;
   }).catch(e=>{
     loading.style.display = 'none';
     box.innerHTML = '';
@@ -1129,15 +1171,19 @@ function loadAuditMonitor(){
 // Compact table on top (like the POS's Branch P&L), so every branch can be
 // scanned at a glance before scrolling into the full per-branch details.
 function renderAuditMonitorSummaryTable(rows){
+  const isDateMode = auditMonitorMode==='date';
   const body = rows.map(r=>{
-    const stale = r.daysAgo==null || r.daysAgo >= 3;
+    const stale = !isDateMode && (r.daysAgo==null || r.daysAgo >= 3);
+    const missing = isDateMode && r.timestamp==null;
     const dateLine = r.timestamp
-      ? new Date(r.timestamp).toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'})
-      : 'Never';
-    const agoLine = r.daysAgo==null ? '' : (r.daysAgo===0 ? 'Today' : r.daysAgo+'d ago');
-    const statusCell = stale
-      ? '<span style="color:var(--danger);font-weight:700;">⚠ Needs attention</span>'
-      : '<span style="color:var(--good);font-weight:700;">OK</span>';
+      ? new Date(r.timestamp).toLocaleString('en-PH', isDateMode
+          ? {hour:'numeric',minute:'2-digit'}
+          : {month:'short',day:'numeric',year:'numeric'})
+      : (isDateMode ? 'Not submitted' : 'Never');
+    const agoLine = (!isDateMode && r.daysAgo!=null) ? (r.daysAgo===0 ? 'Today' : r.daysAgo+'d ago') : '';
+    const statusCell = (stale || missing)
+      ? '<span style="color:var(--danger);font-weight:700;">⚠ '+(isDateMode?'Not submitted':'Needs attention')+'</span>'
+      : '<span style="color:var(--good);font-weight:700;">'+(isDateMode?'✓ Submitted':'OK')+'</span>';
     return `<tr>
       <td>${escapeHtml(r.name)} <span style="color:var(--muted);font-size:11px;">(${escapeHtml(r.code)})</span></td>
       <td>${escapeHtml(dateLine)}${agoLine?' — '+escapeHtml(agoLine):''}</td>
@@ -1149,29 +1195,31 @@ function renderAuditMonitorSummaryTable(rows){
   return `
   <div class="card" style="margin-bottom:18px;">
     <h2 style="margin:0 0 4px;">Summary — All Branches</h2>
-    <p class="sub">At-a-glance view, oldest-audited first. Full item details for each branch are below.</p>
+    <p class="sub">${isDateMode ? 'Showing: '+escapeHtml(auditMonitorDate)+'. Full item details for each branch are below.' : 'At-a-glance view, oldest-audited first. Full item details for each branch are below.'}</p>
     <table>
-      <thead><tr><th>Branch</th><th>Last Audit</th><th>Audited By</th><th class="num">Items Flagged</th><th>Status</th></tr></thead>
+      <thead><tr><th>Branch</th><th>${isDateMode?'Time Submitted':'Last Audit'}</th><th>Audited By</th><th class="num">Items Flagged</th><th>Status</th></tr></thead>
       <tbody>${body}</tbody>
     </table>
   </div>`;
 }
 
 function renderBranchReportCard(r){
-  const stale = r.daysAgo==null || r.daysAgo >= 3;
+  const isDateMode = auditMonitorMode==='date';
+  const stale = !isDateMode && (r.daysAgo==null || r.daysAgo >= 3);
+  const missing = isDateMode && r.timestamp==null;
   const dateLine = r.timestamp
     ? new Date(r.timestamp).toLocaleString('en-PH',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
-    : 'Never audited';
-  const agoLine = r.daysAgo==null ? '' : (r.daysAgo===0 ? 'Today' : r.daysAgo+' day'+(r.daysAgo===1?'':'s')+' ago');
+    : (isDateMode ? 'Not submitted on '+auditMonitorDate : 'Never audited');
+  const agoLine = (!isDateMode && r.daysAgo!=null) ? (r.daysAgo===0 ? 'Today' : r.daysAgo+' day'+(r.daysAgo===1?'':'s')+' ago') : '';
   const flagLine = r.timestamp
     ? (r.flagged ? r.flagged+' item'+(r.flagged===1?'':'s')+' with variance' : 'All matched')
     : '';
   return `
-  <div class="card" style="border:2px solid ${stale?'var(--danger)':'var(--border)'};margin-bottom:18px;">
+  <div class="card" style="border:2px solid ${(stale||missing)?'var(--danger)':'var(--border)'};margin-bottom:0;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
       <div>
-        <div style="font-weight:800;font-size:16px;">${stale?'⚠️ ':''}${escapeHtml(r.name)} <span style="color:var(--muted);font-weight:400;">(${escapeHtml(r.code)})</span></div>
-        <div style="font-size:13px;color:var(--muted);margin-top:2px;">Last audit: ${escapeHtml(dateLine)}${agoLine?' — '+escapeHtml(agoLine):''}</div>
+        <div style="font-weight:800;font-size:16px;">${(stale||missing)?'⚠️ ':''}${escapeHtml(r.name)} <span style="color:var(--muted);font-weight:400;">(${escapeHtml(r.code)})</span></div>
+        <div style="font-size:13px;color:var(--muted);margin-top:2px;">${isDateMode?'Audit':'Last audit'}: ${escapeHtml(dateLine)}${agoLine?' — '+escapeHtml(agoLine):''}</div>
         ${r.auditedBy ? `<div style="font-size:13px;color:var(--muted);">By ${escapeHtml(r.auditedBy)} — ${escapeHtml(flagLine)}</div>` : ''}
       </div>
       <button class="btn-ghost" style="width:auto;padding:8px 16px;" onclick="openBranchForAudit('${r.code}')">Open →</button>
