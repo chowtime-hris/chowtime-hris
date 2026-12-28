@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261228-134700 -->
+<!-- BUILD:20261228-184000 -->
 </head>
 <body>
 
@@ -661,18 +661,20 @@
         <div><label>Item name</label><input id="monItemName" placeholder="e.g. Rice"></div>
         <div><label>Unit</label><input id="monItemUnit" placeholder="e.g. kg, L, pcs"></div>
         <div><label>Category</label><input id="monItemCategory" placeholder="e.g. Seasonings" list="monCatDatalist"></div>
+        <div><label>Unit Cost (₱)</label><input id="monItemUnitCost" type="number" min="0" step="any" placeholder="Optional" style="width:110px;"></div>
         <datalist id="monCatDatalist"></datalist>
         <div style="flex:0 0 auto;"><button class="btn-primary" id="addMonItemBtn" style="width:auto;" onclick="addMonItem()">+ Add Item</button></div>
         <div style="flex:0 0 auto;display:none;" id="cancelEditMonItemWrap"><button class="btn-ghost" style="width:auto;" onclick="cancelEditMonItem()">Cancel Edit</button></div>
       </div>
-      <table><thead><tr><th>Item</th><th>Unit</th><th>Category</th><th></th></tr></thead><tbody id="monItemsTbody"></tbody></table>
+      <table><thead><tr><th>Item</th><th>Unit</th><th>Category</th><th>Unit Cost (₱)</th><th></th></tr></thead><tbody id="monItemsTbody"></tbody></table>
       <div id="monItemsEmpty" class="empty">No monitoring items yet.</div>
       <button class="btn-ghost" id="loadMonStarterBtn" style="width:auto;margin-top:8px;" onclick="loadMonStarterItems()">+ Load Starter Items (Rice, Oil, Carrots, Cabbage)</button>
     </div>
     <div class="card">
       <h2>Item Overview — <span id="monOverviewBranchLabel"></span></h2>
       <p class="sub">Kasalukuyang natitira (End) ng bawat item sa branch na ito, batay sa pinakahuling entry — para hindi na kailangang pumili ng item nang isa-isa. ⚠ lumalabas kapag 2+ araw nang walang bagong entry.</p>
-      <table><thead><tr><th>Item</th><th class="num">Balance</th><th>Huling Update</th><th></th></tr></thead><tbody id="monOverviewTbody"></tbody></table>
+      <table><thead><tr><th>Item</th><th class="num">Balance</th><th class="num">Value (₱)</th><th>Huling Update</th><th></th></tr></thead><tbody id="monOverviewTbody"></tbody></table>
+      <p class="sub" style="margin-top:6px;">Value = Balance × Unit Cost na nilagay mo sa "Monitoring Items" sa itaas.</p>
       <div id="monOverviewEmpty" class="empty">No monitoring items yet.</div>
     </div>
     <div class="card">
@@ -1278,17 +1280,22 @@ function renderMonDetailsHtml(code){
     lastById[id] = last;
   });
   const {catNames, groups} = groupMonItemsByCategory(catalog, itemIds);
+  let totalValue = 0;
   const renderRow = id=>{
     const item = catalog[id]||{};
     const last = lastById[id];
-    if(!last) return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">—</td><td class="num">—</td><td>No entry yet</td></tr>`;
+    const unitCost = Number(item.unitCost)||0;
+    if(!last) return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>No entry yet</td></tr>`;
     const daysSince = Math.floor((now-(last.timestamp||now))/86400000);
     const staleTag = daysSince>=2 ? ` <span style="color:var(--danger);font-weight:700">⚠ ${daysSince}d</span>` : '';
-    return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">${fmt(last.used)} ${escapeHtml(item.unit||'')}</td><td class="num">${fmt(last.end)} ${escapeHtml(item.unit||'')}</td><td>${escapeHtml(last.date||'')} ${escapeHtml(last.time||'')}${staleTag}</td></tr>`;
+    const value = (Number(last.end)||0) * unitCost;
+    if(unitCost) totalValue += value;
+    const valueCell = unitCost ? peso(value) : '<span style="color:var(--muted);">—</span>';
+    return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">${fmt(last.used)} ${escapeHtml(item.unit||'')}</td><td class="num">${fmt(last.end)} ${escapeHtml(item.unit||'')}</td><td class="num">${valueCell}</td><td>${escapeHtml(last.date||'')} ${escapeHtml(last.time||'')}${staleTag}</td></tr>`;
   };
-  return `<table><thead><tr><th>Item</th><th class="num">Used</th><th class="num">End</th><th>Last Update</th></tr></thead><tbody>${
-    catNames.map(cat=>`<tr><td colspan="4" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>${groups[cat].map(renderRow).join('')}`).join('')
-  }</tbody></table>`;
+  const rowsHtml = catNames.map(cat=>`<tr><td colspan="5" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>${groups[cat].map(renderRow).join('')}`).join('');
+  const totalRow = `<tr style="font-weight:700;border-top:2px solid var(--border);"><td colspan="3">TOTAL VALUE</td><td class="num">${peso(totalValue)}</td><td></td></tr>`;
+  return `<table><thead><tr><th>Item</th><th class="num">Used</th><th class="num">End</th><th class="num">Value (₱)</th><th>Last Update</th></tr></thead><tbody>${rowsHtml}${totalRow}</tbody></table>`;
 }
 
 function openBranchForAudit(code){
@@ -2618,10 +2625,10 @@ function loadMonItemsTable(){
     const {catNames, groups} = groupMonItemsByCategory(monItems, keys);
     document.getElementById('monItemsEmpty').style.display = keys.length?'none':'block';
     tbody.innerHTML = keys.length ? catNames.map(cat=>`
-      <tr><td colspan="4" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>
+      <tr><td colspan="5" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>
       ${groups[cat].map(id=>{
         const it = monItems[id];
-        return `<tr><td>${escapeHtml(it.name)}</td><td>${escapeHtml(it.unit||'')}</td><td>${escapeHtml(it.category||'')}</td>
+        return `<tr><td>${escapeHtml(it.name)}</td><td>${escapeHtml(it.unit||'')}</td><td>${escapeHtml(it.category||'')}</td><td>${it.unitCost!=null?peso(it.unitCost):'—'}</td>
           <td class="item-actions">
             <button class="btn-ghost" onclick="editMonItem('${id}')">Edit</button>
             <button class="btn-danger" onclick="deleteMonItem('${id}')">Delete</button>
@@ -2666,18 +2673,21 @@ function addMonItem(){
   const name = document.getElementById('monItemName').value.trim();
   const unit = document.getElementById('monItemUnit').value.trim();
   const category = document.getElementById('monItemCategory').value.trim();
+  const costRaw = document.getElementById('monItemUnitCost').value;
+  const unitCost = costRaw!=='' ? Number(costRaw) : null;
   if(!name){ toast('Enter an item name'); return; }
   if(editingMonItemId){
-    gref('monItems/'+editingMonItemId).update({name, unit, category: category||null}).then(()=>{
+    gref('monItems/'+editingMonItemId).update({name, unit, category: category||null, unitCost}).then(()=>{
       toast('Item updated');
       cancelEditMonItem();
     });
     return;
   }
-  gref('monItems').push().set({name, unit, category: category||null, createdAt: Date.now()}).then(()=>{
+  gref('monItems').push().set({name, unit, category: category||null, unitCost, createdAt: Date.now()}).then(()=>{
     document.getElementById('monItemName').value='';
     document.getElementById('monItemUnit').value='';
     document.getElementById('monItemCategory').value='';
+    document.getElementById('monItemUnitCost').value='';
     toast('Item added');
   });
 }
@@ -2687,6 +2697,7 @@ function editMonItem(id){
   document.getElementById('monItemName').value = it.name||'';
   document.getElementById('monItemUnit').value = it.unit||'';
   document.getElementById('monItemCategory').value = it.category||'';
+  document.getElementById('monItemUnitCost').value = it.unitCost!=null ? it.unitCost : '';
   document.getElementById('addMonItemBtn').textContent = 'Save Changes';
   document.getElementById('cancelEditMonItemWrap').style.display = 'block';
 }
@@ -2695,6 +2706,7 @@ function cancelEditMonItem(){
   document.getElementById('monItemName').value='';
   document.getElementById('monItemUnit').value='';
   document.getElementById('monItemCategory').value='';
+  document.getElementById('monItemUnitCost').value='';
   document.getElementById('addMonItemBtn').textContent = '+ Add Item';
   document.getElementById('cancelEditMonItemWrap').style.display = 'none';
 }
@@ -2748,24 +2760,32 @@ function loadMonOverview(){
     });
     const {catNames, groups} = groupMonItemsByCategory(monItems, itemIds);
     empty.style.display = itemIds.length ? 'none' : 'block';
+    let totalValue = 0;
     const renderRow = id=>{
       const item = monItems[id]||{};
       const last = lastById[id];
+      const unitCost = Number(item.unitCost)||0;
       if(!last){
-        return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">—</td><td>Wala pang entry</td>
+        return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">—</td><td class="num">—</td><td>Wala pang entry</td>
           <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="jumpToMonHist('${id}')">Tingnan</button></td></tr>`;
       }
       const daysSince = Math.floor((now - (last.timestamp||now)) / 86400000);
       const stale = daysSince>=2 ? ` <span style="color:var(--danger);font-weight:700">⚠ ${daysSince}d</span>` : '';
+      const value = (Number(last.end)||0) * unitCost;
+      if(unitCost) totalValue += value;
+      const valueCell = unitCost ? peso(value) : '<span style="color:var(--muted);">No unit cost set</span>';
       return `<tr><td>${escapeHtml(item.name||'')}</td>
         <td class="num">${fmt(last.end)} ${escapeHtml(item.unit||'')}</td>
+        <td class="num">${valueCell}</td>
         <td>${escapeHtml(last.date||'')} ${escapeHtml(last.time||'')}${stale}</td>
         <td><button class="btn-ghost" style="width:auto;padding:4px 10px;" onclick="jumpToMonHist('${id}')">Tingnan</button></td></tr>`;
     };
-    tbody.innerHTML = itemIds.length ? catNames.map(cat=>`
-      <tr><td colspan="4" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>
+    const rowsHtml = itemIds.length ? catNames.map(cat=>`
+      <tr><td colspan="5" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>
       ${groups[cat].map(renderRow).join('')}
     `).join('') : '';
+    const totalRow = itemIds.length ? `<tr style="font-weight:700;border-top:2px solid var(--border);"><td colspan="2">TOTAL VALUE</td><td class="num">${peso(totalValue)}</td><td colspan="2"></td></tr>` : '';
+    tbody.innerHTML = rowsHtml + totalRow;
   });
 }
 function jumpToMonHist(id){

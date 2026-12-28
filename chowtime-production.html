@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261225-170000 -->
+<!-- BUILD:20261228-183000 -->
 </head>
 <body>
 
@@ -1727,6 +1727,23 @@ function renderStaff(main){
 // "Chowtime Monitoring Sheets" Norman used before. Lives under its own
 // chowtimeProduction/monItems + monLog tree so it never touches skus/materials.
 let monSelItem = null;
+// Groups items by category (Dec 25 2026, Norman's request) — items with no
+// category yet (everything added before this field existed) fall into
+// "Iba pa", sorted last; every category's own items are alphabetical.
+function groupMonItemsByCategory(items, itemKeys){
+  const groups = {};
+  itemKeys.forEach(id=>{
+    const cat = String((items[id]||{}).category||'').trim() || 'Iba pa';
+    (groups[cat] = groups[cat]||[]).push(id);
+  });
+  const catNames = Object.keys(groups).sort((a,b)=>{
+    if(a==='Iba pa') return 1;
+    if(b==='Iba pa') return -1;
+    return a.localeCompare(b);
+  });
+  catNames.forEach(cat=>groups[cat].sort((a,b)=>String(items[a].name||'').localeCompare(String(items[b].name||''))));
+  return {catNames, groups};
+}
 function monLastEntry(itemId){
   const log = state.monLog[itemId] || {};
   const rows = Object.values(log);
@@ -1749,27 +1766,39 @@ function renderMonitoring(main){
   const sel = monSelItem;
   const it = sel ? items[sel] : null;
   const lastEnd = sel ? (monLastEntry(sel) ? Number(monLastEntry(sel).end)||0 : 0) : 0;
-  const recent = sel ? Object.entries(state.monLog[sel]||{}).map(([id,r])=>({key:id, ...r})).sort((a,b)=>(b.timestamp||0)-(a.timestamp||0)).slice(0,5) : [];
+  const recentAll = sel ? Object.entries(state.monLog[sel]||{}).map(([id,r])=>({key:id, ...r})).sort((a,b)=>(b.timestamp||0)-(a.timestamp||0)) : [];
+  const recent = recentAll.slice(0,10);
   if(monLogEditKey && (!sel || !(state.monLog[sel]||{})[monLogEditKey])) monLogEditKey = null;
   const editRow = (sel && monLogEditKey) ? state.monLog[sel][monLogEditKey] : null;
 
+  const {catNames, groups} = groupMonItemsByCategory(items, itemKeys);
   main.innerHTML = `
   <div class="card">
     <h2>Item Overview</h2>
     <div class="msg info">Kasalukuyang natitira (End) ng bawat item, batay sa pinakahuling entry — para hindi na kailangang pumili ng item nang isa-isa. ⚠ lumalabas kapag 2+ araw nang walang bagong entry.</div>
     <div class="table-wrap" style="margin-top:10px"><table>
-      <thead><tr><th>Item</th><th>Balance</th><th>Huling Update</th></tr></thead>
+      <thead><tr><th>Item</th><th>Balance</th><th>Value (₱)</th><th>Huling Update</th></tr></thead>
       <tbody>
-      ${itemKeys.length ? itemKeys.map(id=>{
-        const last = monLastEntry(id);
-        const name = items[id].name||'', unit = items[id].unit||'';
-        if(!last) return `<tr><td>${name}</td><td>—</td><td class="empty">Wala pang entry</td></tr>`;
-        const daysSince = Math.floor((Date.now() - (last.timestamp||Date.now()))/86400000);
-        const stale = daysSince>=2 ? ` <span style="color:#c0392b;font-weight:700">⚠ ${daysSince}d</span>` : '';
-        return `<tr><td>${name}</td><td>${fmt(last.end)} ${unit}</td><td>${last.date||''} ${last.time||''}${stale}</td></tr>`;
-      }).join('') : `<tr><td colspan="3" class="empty">No monitoring items yet.</td></tr>`}
+      ${itemKeys.length ? catNames.map(cat=>`
+        <tr><td colspan="4" style="background:#f3e9f7;font-weight:800">${cat}</td></tr>
+        ${groups[cat].map(id=>{
+          const last = monLastEntry(id);
+          const name = items[id].name||'', unit = items[id].unit||'';
+          const unitCost = Number(items[id].unitCost)||0;
+          if(!last) return `<tr><td>${name}</td><td>—</td><td>—</td><td class="empty">Wala pang entry</td></tr>`;
+          const daysSince = Math.floor((Date.now() - (last.timestamp||Date.now()))/86400000);
+          const stale = daysSince>=2 ? ` <span style="color:#c0392b;font-weight:700">⚠ ${daysSince}d</span>` : '';
+          const valueCell = unitCost ? ('₱'+fmt((Number(last.end)||0)*unitCost)) : '<span class="empty">No unit cost set</span>';
+          return `<tr><td>${name}</td><td>${fmt(last.end)} ${unit}</td><td>${valueCell}</td><td>${last.date||''} ${last.time||''}${stale}</td></tr>`;
+        }).join('')}
+      `).join('') : `<tr><td colspan="4" class="empty">No monitoring items yet.</td></tr>`}
+      ${itemKeys.length ? `<tr style="font-weight:800;border-top:2px solid #ccc;"><td colspan="2">TOTAL VALUE</td><td>₱${fmt(itemKeys.reduce((sum,id)=>{
+        const last = monLastEntry(id); const unitCost = Number(items[id].unitCost)||0;
+        return sum + (last && unitCost ? (Number(last.end)||0)*unitCost : 0);
+      },0))}</td><td></td></tr>` : ''}
       </tbody>
     </table></div>
+    <div class="msg info" style="margin-top:8px">Value = Balance × Unit Cost na nilagay mo sa "Monitoring Items" sa ibaba. Itakda/i-update ang Unit Cost doon para tumpak ang worth dito.</div>
   </div>
   ${SUPERVISOR_MODE ? '' : `
   <div class="card">
@@ -1778,17 +1807,23 @@ function renderMonitoring(main){
     <div class="row">
       <div><label>Item name</label><input id="monItemNameInp" placeholder="e.g. Rice" value="${editingMonItemId?(items[editingMonItemId].name||''):''}"></div>
       <div><label>Unit</label><input id="monItemUnitInp" placeholder="e.g. kg, L, pcs" style="width:100px" value="${editingMonItemId?(items[editingMonItemId].unit||''):''}"></div>
+      <div><label>Category</label><input id="monItemCatInp" placeholder="e.g. Seasonings" list="monCatList" value="${editingMonItemId?(items[editingMonItemId].category||''):''}"></div>
+      <div><label>Unit Cost (₱)</label><input id="monItemCostInp" type="number" min="0" step="any" placeholder="Optional" style="width:110px" value="${editingMonItemId&&items[editingMonItemId].unitCost!=null?items[editingMonItemId].unitCost:''}"></div>
+      <datalist id="monCatList">${catNames.filter(c=>c!=='Iba pa').map(c=>`<option value="${c}">`).join('')}</datalist>
       <button class="btn gold" id="addMonItemBtn" style="align-self:flex-end">${editingMonItemId?'Save Changes':'+ Add Item'}</button>
       ${editingMonItemId?'<button class="btn ghost" id="cancelEditMonItemBtn" style="align-self:flex-end">Cancel Edit</button>':''}
     </div>
     <div class="table-wrap" style="margin-top:10px"><table>
-      <thead><tr><th>Item</th><th>Unit</th><th></th></tr></thead>
+      <thead><tr><th>Item</th><th>Unit</th><th>Category</th><th>Unit Cost (₱)</th><th></th></tr></thead>
       <tbody>
-      ${itemKeys.length ? itemKeys.map(id=>`
-        <tr><td>${items[id].name}</td><td>${items[id].unit||''}</td>
-          <td><button class="btn ghost monEditItemBtn" data-id="${id}">Edit</button>
-          <button class="btn ghost monDelItemBtn" data-id="${id}">Delete</button></td></tr>
-      `).join('') : `<tr><td colspan="3" class="empty">No monitoring items yet.</td></tr>`}
+      ${itemKeys.length ? catNames.map(cat=>`
+        <tr><td colspan="5" style="background:#f3e9f7;font-weight:800">${cat}</td></tr>
+        ${groups[cat].map(id=>`
+          <tr><td>${items[id].name}</td><td>${items[id].unit||''}</td><td>${items[id].category||''}</td><td>${items[id].unitCost!=null?'₱'+fmt(items[id].unitCost):'—'}</td>
+            <td><button class="btn ghost monEditItemBtn" data-id="${id}">Edit</button>
+            <button class="btn ghost monDelItemBtn" data-id="${id}">Delete</button></td></tr>
+        `).join('')}
+      `).join('') : `<tr><td colspan="5" class="empty">No monitoring items yet.</td></tr>`}
       </tbody>
     </table></div>
     <button class="btn ghost" id="loadMonStarterBtn" style="margin-top:8px">+ Load Starter Items (Rice, Oil, Carrots, Cabbage)</button>
@@ -1818,6 +1853,8 @@ function renderMonitoring(main){
     </div>
     <div class="msg info" style="margin-top:8px">End (matitira): <strong id="monEndPreviewInp">${fmt(lastEnd)}</strong> ${it.unit||''}</div>
     <div class="foot-actions"><button class="btn gold" id="saveMonBtn">+ Save Entry</button></div>
+    <h2 style="margin-top:18px;">📜 History — ${it.name||''}</h2>
+    <div class="msg info">Ito ang log ng Start/Add/Used/End ng item na ito. ${recentAll.length>10?'Pinakahuling 10 lang ang ipinapakita ('+recentAll.length+' lahat-lahat).':''}</div>
     <div class="table-wrap" style="margin-top:14px"><table>
       <thead><tr><th>Date</th><th>Time</th><th>Start</th><th>Add</th><th>Price</th><th>Used</th><th>End</th><th>By</th><th>Remarks</th>${SUPERVISOR_MODE?'':'<th></th>'}</tr></thead>
       <tbody>
@@ -1862,13 +1899,16 @@ function renderMonitoring(main){
     document.getElementById('addMonItemBtn').onclick = ()=>{
       const name = document.getElementById('monItemNameInp').value.trim();
       const unit = document.getElementById('monItemUnitInp').value.trim();
+      const category = document.getElementById('monItemCatInp').value.trim();
+      const costRaw = document.getElementById('monItemCostInp').value;
+      const unitCost = costRaw!=='' ? Number(costRaw) : null;
       if(!name){ alert('Enter an item name'); return; }
       if(editingMonItemId){
-        DB.ref('chowtimeProduction/monItems/'+editingMonItemId).update({name, unit})
+        DB.ref('chowtimeProduction/monItems/'+editingMonItemId).update({name, unit, category: category||null, unitCost})
           .then(()=>{ editingMonItemId = null; renderMonitoring(main); });
         return;
       }
-      DB.ref('chowtimeProduction/monItems').push().set({name, unit, createdAt: Date.now()})
+      DB.ref('chowtimeProduction/monItems').push().set({name, unit, category: category||null, unitCost, createdAt: Date.now()})
         .then(()=>{ /* live listener re-renders via state.monItems */ });
     };
     const cancelEditBtn = document.getElementById('cancelEditMonItemBtn');
@@ -1890,8 +1930,8 @@ function renderMonitoring(main){
       // catalog may already have its own items (e.g. APF) and still want
       // these 4 too. Skips any name already present so repeat taps are safe.
       const starters = [
-        {name:'Rice', unit:'kg'}, {name:'Oil', unit:'L'},
-        {name:'Carrots', unit:'kg'}, {name:'Cabbage', unit:'kg'}
+        {name:'Rice', unit:'kg', category:'Raw Materials'}, {name:'Oil', unit:'L', category:'Raw Materials'},
+        {name:'Carrots', unit:'kg', category:'Raw Materials'}, {name:'Cabbage', unit:'kg', category:'Raw Materials'}
       ];
       const existingNames = Object.values(items).map(it=>String(it.name||'').trim().toLowerCase());
       const toAdd = starters.filter(s=>!existingNames.includes(s.name.toLowerCase()));
