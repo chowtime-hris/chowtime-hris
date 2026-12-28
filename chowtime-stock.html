@@ -157,7 +157,7 @@
   .crp-cell.cap{background:var(--maroon);color:#fff;border-radius:50%;font-weight:800;}
   .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261227-155000 -->
+<!-- BUILD:20261228-134700 -->
 </head>
 <body>
 
@@ -1281,13 +1281,13 @@ function renderMonDetailsHtml(code){
   const renderRow = id=>{
     const item = catalog[id]||{};
     const last = lastById[id];
-    if(!last) return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">—</td><td>No entry yet</td></tr>`;
+    if(!last) return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">—</td><td class="num">—</td><td>No entry yet</td></tr>`;
     const daysSince = Math.floor((now-(last.timestamp||now))/86400000);
     const staleTag = daysSince>=2 ? ` <span style="color:var(--danger);font-weight:700">⚠ ${daysSince}d</span>` : '';
-    return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">${fmt(last.end)} ${escapeHtml(item.unit||'')}</td><td>${escapeHtml(last.date||'')} ${escapeHtml(last.time||'')}${staleTag}</td></tr>`;
+    return `<tr><td>${escapeHtml(item.name||'')}</td><td class="num">${fmt(last.used)} ${escapeHtml(item.unit||'')}</td><td class="num">${fmt(last.end)} ${escapeHtml(item.unit||'')}</td><td>${escapeHtml(last.date||'')} ${escapeHtml(last.time||'')}${staleTag}</td></tr>`;
   };
-  return `<table><thead><tr><th>Item</th><th class="num">Balance</th><th>Last Update</th></tr></thead><tbody>${
-    catNames.map(cat=>`<tr><td colspan="3" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>${groups[cat].map(renderRow).join('')}`).join('')
+  return `<table><thead><tr><th>Item</th><th class="num">Used</th><th class="num">End</th><th>Last Update</th></tr></thead><tbody>${
+    catNames.map(cat=>`<tr><td colspan="4" style="background:var(--gold-light);font-weight:700">${escapeHtml(cat)}</td></tr>${groups[cat].map(renderRow).join('')}`).join('')
   }</tbody></table>`;
 }
 
