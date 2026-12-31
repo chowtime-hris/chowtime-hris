@@ -2795,10 +2795,13 @@ function renderProdPayroll(main){
 }
 
 // Mirrors the HRIS Payroll's "Record salaries to POS (Expense + Cash In)" —
-// same two collections (expenses + cash_log), same shape, GROSS not net
-// (loans/CA/cash fund are not actually taken from the drawer's cash). This
-// app has no per-staff branch, so every posting goes under Main ("ct-main"),
-// since the commissary/production crew's pay is Main's expense.
+// same two collections (expenses + cash_log), same shape. Uses NET pay (Dec
+// 2026, Norman's request: loans/CA/cash fund are now actually withheld from
+// the cash handed to staff, so the drawer only needs replenishing by the net
+// amount, and the Salary expense matches that same net figure — previously
+// both used GROSS, back when those deductions weren't taken out of cash).
+// This app has no per-staff branch, so every posting goes under Main
+// ("ct-main"), since the commissary/production crew's pay is Main's expense.
 const PROD_POS_BRANCH = 'ct-main';
 async function recordProdSalariesToPOS(ck){
   const fs = posDB();
@@ -2810,28 +2813,28 @@ async function recordProdSalariesToPOS(ck){
       + new Date(posted[ck].at).toLocaleString('en-PH')
       + `.\n\nRecord AGAIN? This will create duplicate expense + cash-in entries.`)) return;
   }
-  const rows = prodPayrollRows(ck).filter(r=>r.gross>0);
-  if(!rows.length){ alert(`No staff with gross pay for ${label}.`); return; }
-  const grand = rows.reduce((a,r)=>a+r.gross,0);
+  const rows = prodPayrollRows(ck).filter(r=>r.net>0);
+  if(!rows.length){ alert(`No staff with net pay for ${label}.`); return; }
+  const grand = rows.reduce((a,r)=>a+r.net,0);
   if(!confirm(`Record ${rows.length} salary expense(s) + matching cash-in to the POS (branch: Main) for ${label}?\n\n`
-    + `Total gross: ₱${fmt(grand)}\n\nCash In is added so the drawer is not short. Loans/CA/cash fund are not taken from cash, so both use GROSS.`)) return;
+    + `Total net: ₱${fmt(grand)}\n\nCash In is added so the drawer is not short. Loans/CA/cash fund are withheld from the cash paid out, so both use NET.`)) return;
 
   const today = posLocalDate();
   const ts = ()=>firebase.firestore.FieldValue.serverTimestamp();
   let okE=0, okC=0, failed=0, firstErr='';
   for(const r of rows){
-    const gross = Math.round(r.gross*100)/100;
+    const net = Math.round(r.net*100)/100;
     try{
       await fs.collection('expenses').add({
         branch: PROD_POS_BRANCH, cat:'Salary', desc:`Salary — ${r.name} (${label})`,
-        amount: gross, date: today, fromDrawer: true, enteredOn: today,
+        amount: net, date: today, fromDrawer: true, enteredOn: today,
         by: 'Production', status: 'approved',
         salaryPeriod: ck, salaryEmpId: r.id, source: 'production', timestamp: ts()
       });
       okE++;
       await fs.collection('cash_log').add({
         branch: PROD_POS_BRANCH, type:'in', desc:`Salary payout — ${r.name} (${label})`,
-        amount: gross, date: today,
+        amount: net, date: today,
         time: new Date().toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'}),
         by: 'Production', salaryPeriod: ck, salaryEmpId: r.id, source: 'production',
         timestamp: ts(), at: ts()
@@ -2853,7 +2856,7 @@ async function recordProdSalariesToPOS(ck){
   }
   alert(`Done for ${label}:\n\n${okE} salary expense(s) recorded\n${okC} cash-in entr(ies) recorded\n`
     + (failed?`${failed} FAILED — check connection and retry\n`:'')
-    + `\nTotal gross: ₱${fmt(grand)}`);
+    + `\nTotal net: ₱${fmt(grand)}`);
 }
 
 const INCENTIVE_TYPES = [

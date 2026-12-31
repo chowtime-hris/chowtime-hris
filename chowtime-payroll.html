@@ -4922,10 +4922,12 @@ function releasePayroll(){
 }
 window.releasePayroll = releasePayroll;
 
-// Record each employee's GROSS salary into the POS as (1) an Expense and (2) a
-// Cash In, per branch. Cash In matches the gross because the salary is paid out
-// of the branch's remitted cash — without it the drawer reads short. Loans/CA
-// are NOT taken from the cash box, so both figures use GROSS, not net. Manual:
+// Record each employee's NET salary into the POS as (1) an Expense and (2) a
+// Cash In, per branch. Cash In matches the net because that's what actually
+// leaves the branch's remitted cash — without it the drawer reads short.
+// (Dec 2026, Norman's request: loans/CA are now actually withheld from the
+// cash paid out, so both figures use NET, not gross — previously both used
+// GROSS, back when those deductions weren't taken out of cash.) Manual:
 // pressed only when the cut-off is final. Guarded so a second press cannot
 // double-post the same period.
 async function recordSalariesToPOS(){
@@ -4940,23 +4942,23 @@ async function recordSalariesToPOS(){
       + new Date(posted[pKey].at).toLocaleString()
       + '.\n\nRecord AGAIN? This will create duplicate expense + cash-in entries.')) return;
   }
-  // Build gross per employee, skipping anyone with no pay or no branch.
+  // Build net per employee, skipping anyone with no pay or no branch.
   const rows = employees
     .filter(e => e && e.id)
     .map(e => { try { return {emp:e, r:buildPayrollRow(e, pKey, {preview:true})}; } catch(err){ return null; } })
-    .filter(x => x && (x.r.gross||0) > 0);
+    .filter(x => x && (x.r.net||0) > 0);
   const noBranch = rows.filter(x => !x.emp.branch);
   const payable  = rows.filter(x => x.emp.branch);
   if(!payable.length){
-    alert('No employees with a branch and gross pay for '+pLabel+'.'
-      + (noBranch.length ? '\n\n'+noBranch.length+' have gross pay but NO branch set — assign a branch first.' : ''));
+    alert('No employees with a branch and net pay for '+pLabel+'.'
+      + (noBranch.length ? '\n\n'+noBranch.length+' have net pay but NO branch set — assign a branch first.' : ''));
     return;
   }
-  const grand = payable.reduce((a,x)=>a+(x.r.gross||0),0);
+  const grand = payable.reduce((a,x)=>a+(x.r.net||0),0);
   if(!confirm('Record '+payable.length+' salary expense(s) + matching cash-in to the POS for '
-    + pLabel + '?\n\nTotal gross: ₱'+grand.toLocaleString(undefined,{minimumFractionDigits:2})
+    + pLabel + '?\n\nTotal net: ₱'+grand.toLocaleString(undefined,{minimumFractionDigits:2})
     + (noBranch.length ? '\n\n('+noBranch.length+' skipped — no branch set)' : '')
-    + '\n\nCash In is added so the drawer is not short. Loans/CA are not taken from cash, so both use GROSS.')) return;
+    + '\n\nCash In is added so the drawer is not short. Loans/CA are withheld from the cash paid out, so both use NET.')) return;
 
   let okE = 0, okC = 0, failed = 0, firstErr = '';
   try{
@@ -4981,12 +4983,12 @@ async function recordSalariesToPOS(){
     ]);
     for(const x of payable){
       const br = brToId(x.emp.branch);
-      const gross = Math.round((x.r.gross||0)*100)/100;
+      const net = Math.round((x.r.net||0)*100)/100;
       const name = x.emp.name || x.emp.id;
       try{
         await withTimeout(addDoc(collection(fs,'expenses'), {
           branch: br, cat: 'Salary', desc: 'Salary — '+name+' ('+pLabel+')',
-          amount: gross, date: todayStr, fromDrawer: true, enteredOn: todayStr,
+          amount: net, date: todayStr, fromDrawer: true, enteredOn: todayStr,
           by: 'Payroll', status: 'approved',
           salaryPeriod: pKey, salaryEmpId: x.emp.id, source: 'payroll',
           timestamp: serverTimestamp()
@@ -4994,7 +4996,7 @@ async function recordSalariesToPOS(){
         okE++;
         await withTimeout(addDoc(collection(fs,'cash_log'), {
           branch: br, type: 'in', desc: 'Salary payout — '+name+' ('+pLabel+')',
-          amount: gross, date: todayStr,
+          amount: net, date: todayStr,
           time: new Date().toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'}),
           by: 'Payroll', salaryPeriod: pKey, salaryEmpId: x.emp.id, source: 'payroll',
           timestamp: serverTimestamp(), at: serverTimestamp()
@@ -5022,7 +5024,7 @@ async function recordSalariesToPOS(){
     + okE+' salary expense(s) recorded\n'
     + okC+' cash-in entr(ies) recorded\n'
     + (failed ? failed+' FAILED — check connection and retry\n' : '')
-    + '\nTotal gross: ₱'+grand.toLocaleString(undefined,{minimumFractionDigits:2}));
+    + '\nTotal net: ₱'+grand.toLocaleString(undefined,{minimumFractionDigits:2}));
 }
 window.recordSalariesToPOS = recordSalariesToPOS;
 
