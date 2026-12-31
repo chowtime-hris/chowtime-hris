@@ -148,7 +148,7 @@ header.app .brand{flex:1 1 100%;}
 @media(min-width:700px){header.app .brand{flex:0 1 auto;}}
 @media print{#ctGate,#ctSignOut,#ctWho{display:none!important;}}
 </style>
-<!-- BUILD:20261228-183000 -->
+<!-- BUILD:20261231-201400 -->
 </head>
 <body>
 
@@ -2565,6 +2565,9 @@ function renderEmailAllStep(ck){
     const d = computePayslip(s.id, ck, 0, 0, 0);
     const {subject, body} = buildPayslipEmailLines(ck, d);
     const link = await writePayslipConfirmAndGetLink(s.id, s.name, ck, body);
+    if(!link && lastPayslipConfirmError){
+      alert(`⚠️ Hindi na-save ang Payslip Confirm tracking para kay ${s.name}:\n\n${lastPayslipConfirmError}\n\nMagpapatuloy pa rin ang email, pero hindi ito lalabas sa "Payslip Confirm" column. I-screenshot ito at ipakita sa developer.`);
+    }
     const fullBody = body + payslipEmailFooter(link);
     window.location.href = `mailto:${encodeURIComponent(addr)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullBody)}`;
     prodEmailQueueStats.sent++;
@@ -3033,6 +3036,9 @@ function renderPayslip(main){
       btn.disabled = true;
       const {subject, body} = buildPayslipEmailLines(ck, d);
       const link = await writePayslipConfirmAndGetLink(sid, s.name, ck, body);
+      if(!link && lastPayslipConfirmError){
+        alert(`⚠️ Hindi na-save ang Payslip Confirm tracking para kay ${s.name}:\n\n${lastPayslipConfirmError}\n\nMagpapatuloy pa rin ang email, pero hindi ito lalabas sa "Payslip Confirm" column. I-screenshot ito at ipakita sa developer.`);
+      }
       const fullBody = body + payslipEmailFooter(link);
       window.location.href = `mailto:${encodeURIComponent(s.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullBody)}`;
       setTimeout(()=>{ btn.disabled = false; }, 1500); // re-enable — they may need to resend later
@@ -3092,8 +3098,13 @@ function pushToHrisFeed(staffId, cutoffKey, payload){
 function payslipConfirmKey(ck, staffId){
   return (ck+'_'+staffId).replace(/[.#$\[\]\/]/g,'_');
 }
+// Set by writePayslipConfirmAndGetLink whenever it fails, so callers can show
+// Norman the real reason (Dec 2026: the write was failing silently — only
+// console.warn, which a tablet-only user with no dev console can never see —
+// so "Payslip Confirm" stayed "Not yet sent" forever with no visible clue why).
+let lastPayslipConfirmError = '';
 async function writePayslipConfirmAndGetLink(staffId, staffName, ck, snapshotText){
-  if(!USE_FIREBASE || !DB) return null;
+  if(!USE_FIREBASE || !DB) { lastPayslipConfirmError = 'Firebase not connected'; return null; }
   const key = payslipConfirmKey(ck, staffId);
   const path = 'payslipConfirm/'+key;
   try{
@@ -3109,8 +3120,10 @@ async function writePayslipConfirmAndGetLink(staffId, staffName, ck, snapshotTex
       round, status:'pending', comment:'', snapshotText,
       sentAt:new Date().toISOString(), respondedAt:null, respondedRound:0, history
     });
+    lastPayslipConfirmError = '';
     return 'https://chowtime-hris.github.io/chowtime-hris/chowtime-payslip-confirm.html?app=production&key='+encodeURIComponent(key);
   }catch(e){
+    lastPayslipConfirmError = String((e&&e.code)||(e&&e.message)||e);
     console.warn('payslipConfirm write failed', e);
     return null;
   }
