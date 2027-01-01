@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20261219-223500 -->
+<!-- BUILD:20270101-221800 -->
 </head>
 <body>
 
@@ -5868,6 +5868,46 @@ window.printPayslip = printPayslip;
 
 // Shared by the single Email button and the Email All queue, so both always
 // send the exact same payslip content — one builder, two callers.
+// Day-by-day DTR text table appended under the ATTENDANCE summary in the
+// payslip email (Jan 2027, Norman's request: "maisama yung DTR nila sa email").
+// Walks every date in the cutoff (via getPeriodDetails) and formats each day's
+// in/out + computed late/UT/OT using the same computeDTRRow logic that feeds
+// the existing aggregated ATTENDANCE totals above it.
+function buildDailyDTRText(periodKey, empId) {
+  const p = getPeriodDetails(periodKey);
+  if (!p) return '';
+  const k = getDTRKey(periodKey, empId);
+  const periodDTR = dtrData[k] || {};
+  const lines = [];
+  for (let d = p.start; d <= p.end; d++) {
+    const dateStr = `${p.year}-${String(p.month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const entry  = periodDTR[dateStr] || {};
+    const hasIn  = entry.in  && String(entry.in).includes(':');
+    const hasOut = entry.out && String(entry.out).includes(':');
+    const dLabel = new Date(dateStr+'T00:00:00')
+      .toLocaleDateString('en-US',{month:'short',day:'numeric'}).padEnd(7);
+    if (!hasIn && !hasOut) {
+      lines.push(`${dLabel}(walang entry)`);
+      continue;
+    }
+    const dow = new Date(dateStr+'T00:00:00').getDay();
+    const assignedShift = getEmpShiftForDay(empId, dow, dateStr);
+    const schedule = (assignedShift && assignedShift !== 'REST' && assignedShift !== 'OFF')
+      ? assignedShift : null;
+    const c = computeDTRRow(entry, schedule);
+    const inStr  = hasIn  ? String(entry.in)  : '--:--';
+    const outStr = hasOut ? String(entry.out)
+      : (c.status === 'in-progress' ? '(in progress)' : '--:--');
+    lines.push(
+      `${dLabel}In: ${inStr.padEnd(7)}Out: ${outStr.padEnd(14)}`
+      + `Late: ${String(c.late||0).padEnd(5)}UT: ${String(c.ut||0).padEnd(5)}OT: ${c.ot||0}`
+    );
+  }
+  return lines.length
+    ? `\n-------- DAILY TIME RECORD --------\n${lines.join('\n')}\n`
+    : '';
+}
+
 function buildPayslipEmailContent(emp, pKey) {
   const r     = buildPayrollRow(emp, pKey);
   const t     = getDTRTotals(pKey, emp.id);
@@ -5892,7 +5932,7 @@ Late (mins)   : ${t.late||0} mins
 Undertime     : ${t.ut||0} mins
 OT Hours      : ${t.ot||0} hrs
 Night Diff    : ${t.nd||0} hrs
-
+${buildDailyDTRText(pKey, emp.id)}
 -------- EARNINGS --------
 Basic Pay     : P${fmt(r.basic)}
 OT Pay (${t.ot||0}h): P${fmt(r.otPay)}
