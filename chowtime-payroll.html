@@ -132,7 +132,7 @@ tbody td{padding:9px 11px;}
 .crp-cell.cap{background:var(--brand);color:#fff;border-radius:50%;font-weight:800;}
 .crp-hint{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;}
 </style>
-<!-- BUILD:20270101-221800 -->
+<!-- BUILD:20270101-223934 -->
 </head>
 <body>
 
@@ -5886,12 +5886,21 @@ function buildDailyDTRText(periodKey, empId) {
     const hasOut = entry.out && String(entry.out).includes(':');
     const dLabel = new Date(dateStr+'T00:00:00')
       .toLocaleDateString('en-US',{month:'short',day:'numeric'}).padEnd(7);
-    if (!hasIn && !hasOut) {
-      lines.push(`${dLabel}(walang entry)`);
-      continue;
-    }
+
+    // Assigned schedule shown alongside the punch so crew can see for
+    // themselves why a day reads Late/UT (Jan 2027, Norman's request).
     const dow = new Date(dateStr+'T00:00:00').getDay();
     const assignedShift = getEmpShiftForDay(empId, dow, dateStr);
+    let schedLabel;
+    if (assignedShift === 'REST') schedLabel = 'Rest Day';
+    else if (assignedShift === 'OFF') schedLabel = 'Day Off';
+    else if (assignedShift && assignedShift.start && assignedShift.end) schedLabel = `${assignedShift.start}-${assignedShift.end}`;
+    else schedLabel = 'No shift set';
+
+    if (!hasIn && !hasOut) {
+      lines.push(`${dLabel}Sched: ${schedLabel.padEnd(14)}(walang entry)`);
+      continue;
+    }
     const schedule = (assignedShift && assignedShift !== 'REST' && assignedShift !== 'OFF')
       ? assignedShift : null;
     const c = computeDTRRow(entry, schedule);
@@ -5899,7 +5908,7 @@ function buildDailyDTRText(periodKey, empId) {
     const outStr = hasOut ? String(entry.out)
       : (c.status === 'in-progress' ? '(in progress)' : '--:--');
     lines.push(
-      `${dLabel}In: ${inStr.padEnd(7)}Out: ${outStr.padEnd(14)}`
+      `${dLabel}Sched: ${schedLabel.padEnd(14)}In: ${inStr.padEnd(7)}Out: ${outStr.padEnd(14)}`
       + `Late: ${String(c.late||0).padEnd(5)}UT: ${String(c.ut||0).padEnd(5)}OT: ${c.ot||0}`
     );
   }
